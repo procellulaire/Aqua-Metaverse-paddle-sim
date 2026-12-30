@@ -20,6 +20,15 @@ export type InputState = {
   right: boolean;
   takeoff: boolean;
   brake: boolean;
+  throttle: number;
+  steer: number;
+};
+
+export type DriveAssist = {
+  thrustN: number;
+  yawNm: number;
+  massKg: number;
+  catchNeed?: number;
 };
 
 export function createRider(x: number, z: number, heading: number): RiderState {
@@ -35,6 +44,7 @@ export function stepRider(
   t: number,
   dt: number,
   swellFromDeg: number,
+  assist: DriveAssist = { thrustN: 0, yawNm: 0, massKg: 90 },
 ): RiderState {
   const next = { ...rider };
   const surf = sampleSurface(waves, depth, next.x, next.z, t);
@@ -58,9 +68,13 @@ export function stepRider(
   const hz = -Math.cos(next.heading);
 
   if (next.mode === "paddle") {
-    next.heading += turn * 1.6 * dt;
+    next.heading += turn * 1.6 * dt + (assist.yawNm / Math.max(40, assist.massKg)) * 0.08 * dt;
     const paddle = input.paddle ? hydro.paddleSpeed * 1.7 : 0.35;
-    next.speed = lerp(next.speed, paddle, 0.08);
+    const thrustAccel = assist.thrustN / Math.max(40, assist.massKg);
+    const drag = hydro.drag * next.speed * next.speed;
+    next.speed += (thrustAccel - drag * 0.35) * dt;
+    next.speed = lerp(next.speed, Math.max(paddle, next.speed), 0.12);
+    next.speed = clamp(next.speed, 0.2, 9);
     next.x += Math.sin(next.heading) * next.speed * dt + surf.vx * 0.25 * dt;
     next.z += -Math.cos(next.heading) * next.speed * dt + surf.vz * 0.25 * dt;
 
@@ -68,10 +82,12 @@ export function stepRider(
     const downX = -surf.dx;
     const downZ = -surf.dz;
     const align = (Math.sin(next.heading) * downX + -Math.cos(next.heading) * downZ) / Math.max(0.001, face);
-    const canCatch =
-      face > 0.035 &&
-      (input.takeoff || (input.paddle && align > 0.05 && next.speed > 0.9 && surf.height > 0.02));
-    if (canCatch && hydro.catchEase > 0.35) {
+    const need = assist.catchNeed ?? 0.9;
+    const speedReady = next.speed >= Math.max(0.9, need * 0.9);
+    const driveCatch = input.throttle > 0.2 && speedReady && face > 0.02;
+    const paddleCatch = input.paddle && align > 0.02 && speedReady && surf.height > 0.015 && face > 0.03;
+    const canCatch = input.takeoff ? face > 0.02 : driveCatch || paddleCatch;
+    if (canCatch && hydro.catchEase > 0.32) {
       next.mode = "ride";
       next.speed = Math.max(next.speed, hydro.planingSpeed * 0.85);
     }
@@ -80,10 +96,12 @@ export function stepRider(
 
   // Riding
   next.heading += turn * hydro.turnRate * 2.1 * dt * clamp(next.speed / 4, 0.4, 1.4);
+  next.heading += (assist.yawNm / Math.max(40, assist.massKg)) * 0.1 * dt;
   const slope = Math.hypot(surf.dx, surf.dz);
   const gDown = 9.81 * slope * 0.55 * (1.05 - hydro.pearlRisk * 0.15);
   const drag = hydro.drag * next.speed * next.speed * (1.1 - hydro.chop * 0.15);
-  const drive = gDown + surf.vy * 0.15;
+  const thrustAccel = assist.thrustN / Math.max(40, assist.massKg);
+  const drive = gDown + surf.vy * 0.15 + thrustAccel;
   next.speed += (drive - drag) * dt;
   if (input.brake) next.speed *= 0.96;
   next.speed = clamp(next.speed, 0.4, 8 + hydro.glide * 6);

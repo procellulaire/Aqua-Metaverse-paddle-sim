@@ -26,8 +26,9 @@ Vite serves the UI on port `5173` and proxies `/api` to the cache server on `878
 - Switch spots: Sandbanks, Presqu'ile, Nazaré, Mavericks, Waimea, Jaws.
 - Scrub hourly conditions from three past days through seven forecast days.
 - Drive the sea with live data or scenarios: classic southwest lake swell, XL groundswell, tsunami train, rogue set.
-- Edit board length, width, thickness, volume, rocker, rails, bottom, tail, fins, construction, and glass weight. Presets follow the Great Lakes design study: lake egg, lake fish, shortboard, longboard, gun.
-- Watch the ride: orbit observer, chase cam, or first person. **W** paddle, **A/D** turn, **Space** takeoff.
+- Edit board length, width, thickness, volume, rocker, rails, bottom, tail, fins, construction, and glass weight. Presets follow the Great Lakes design study: lake egg, lake fish, shortboard, longboard, gun, and a 10'3" lake SUP fish.
+- Watch the ride: orbit observer, chase cam, or first person. **W** paddle, **A/D** turn, **Space** takeoff, **Shift** or the throttle slider for electric fins.
+- Fit 1–4 electric fins, a battery, and compare twin vs single vs quad layouts on the same southwest lake swell. Defaults are a twin Blue Robotics T200-class pair plus an unpowered centre tracking fin. A Bixpy K-1-class preset is also in `public/data/efin-presets.json`. Thruster numbers are adjustable estimates.
 
 ## Physics models
 
@@ -53,7 +54,11 @@ Offshore and coastal elevations come from GEBCO 2020 grids stored in `public/dat
 
 ### Board physics
 
-A parametric shape derives area, mass, buoyancy, paddle sink, planing speed, glide, drag, turn rate, hold, chop handling, and pearl risk. Fresh versus salt density changes buoyancy. Rider mass is 80 kg; a cold-water suit adds extra mass. The numbers are a ride-feel model for comparing shapes, not a tank-tested hydrofoil polar.
+A parametric shape derives area, mass, buoyancy, paddle sink, planing speed, glide, drag, turn rate, hold, chop handling, and pearl risk. Fresh versus salt density changes buoyancy. Surfboards use an 80 kg rider plus suit mass. The lake SUP uses a 125 kg all-up estimate: 90 kg rider, 10 kg winter suit and gear, about 15 kg board, and drive plus battery. The numbers are a ride-feel model for comparing shapes, not a tank-tested hydrofoil polar.
+
+### Electric fins
+
+The lake SUP can carry 1, 2, 3, or 4 powered fins. The recommended default is a twin: two drives under the tail, one each side, plus an unpowered centre tracking fin. Each unit has a position along the board and an offset from the stringer, plus max thrust in kgf or N, electrical power, efficiency, unpowered drag, and weight. Product presets cover a Blue Robotics T200-class drive, using the published 16 V thrust and power curve (5.25 kgf and 390 W at full throttle), and a Bixpy K-1-class drive (up to 17.2 kgf, 1.3 kg). Design-study estimates put cruise at 6–8 kgf and 400–600 W around 8–9 km/h, takeoff bursts at 10–17 kgf, and a 400–650 Wh battery for 30–60 min. A battery drains with throttle and reports remaining runtime. Twin and quad layouts can steer with differential thrust. Thrust is added to the existing glide model: mass, fresh-water buoyancy, planing, drag, and trim from battery and fin placement. Auto-catch uses an 8–10 km/h takeoff estimate while the HUD still shows wave celerity; **Space** still forces a takeoff. Compare twin vs single vs quad on the same southwest lake swell to log time-to-catch, top speed, runtime, and stability. All thruster figures are labelled adjustable estimates and live in `public/data/efin-presets.json`. Lake and ocean wave tracks stay separate.
 
 ## Data sources
 
@@ -83,3 +88,4 @@ Open-Meteo wave height is model significant wave height, not the breaking face.
 4. Add a second-order or Boussinesq nearshore step for set grouping and infragravity on the ocean track.
 5. Log ride metrics (paddle sink, makeable takeoffs, speed) so lake board recipes can be compared against sessions.
 6. Wire IPMA and NWS high-surf products into the ocean hazard strip.
+7. Replace the electric-fin estimates in `public/data/efin-presets.json` with measured thrust, power, and battery figures from on-water tests.

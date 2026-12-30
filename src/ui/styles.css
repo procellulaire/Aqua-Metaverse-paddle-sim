@@ -60,6 +60,14 @@ canvas { display: block; }
 .left { grid-column: 1; grid-row: 2; overflow: auto; max-height: calc(100vh - 168px); }
 .right { grid-column: 3; grid-row: 2; overflow: auto; max-height: calc(100vh - 168px); }
 .bottom { grid-column: 1 / -1; }
+.efin-hud {
+  position: absolute;
+  left: 304px;
+  bottom: 92px;
+  width: 280px;
+  pointer-events: none;
+  z-index: 3;
+}
 
 h2 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); font-weight: 600; }
 
@@ -121,4 +129,5 @@ select, input[type="number"] {
   .hud { grid-template-columns: 1fr; grid-template-rows: auto auto auto auto; overflow: auto; }
   .left, .right, .bottom, .topbar { grid-column: 1; }
   .left, .right { max-height: 28vh; }
+  .efin-hud { left: 12px; bottom: 168px; }
 }

@@ -1,0 +1,162 @@
+{
+  "note": "Adjustable estimates only. Product peaks come from seller pages and the Blue Robotics T200 public performance table; cruise, burst, battery session size, and all-up mass are design-study estimates. Replace any figure here when measured data is ready. 1 kgf = 9.80665 N. 1 lb = 0.4536 kgf.",
+  "allUp": {
+    "riderKg": 90,
+    "suitGearKg": 10,
+    "boardKg": 15,
+    "driveAndBatteryKg": 10,
+    "hardwareKg": 3.4,
+    "totalKg": 125,
+    "note": "Estimate: rider about 90 kg, winter suit and gear about 10 kg, board about 15 kg, drive and battery about 10 kg."
+  },
+  "targets": {
+    "cruiseSpeedKmh": [8, 9],
+    "cruiseThrustKgf": [6, 8],
+    "cruiseThrustN": [60, 80],
+    "cruisePowerW": [400, 600],
+    "burstThrustKgf": [10, 17],
+    "burstPowerW": 1000,
+    "catchSpeedKmh": [8, 10],
+    "batteryWh": [400, 650],
+    "runtimeMin": [30, 60],
+    "note": "Estimates from the 10'3\" lake SUP design study: cruise 6-8 kgf at 8-9 km/h, takeoff bursts 10-17 kgf, 400-650 Wh for 30-60 min."
+  },
+  "lakeSup": {
+    "name": "Lake SUP fish 10'3\"",
+    "lengthIn": 123,
+    "widthIn": 32,
+    "thicknessIn": 5.5,
+    "volumeL": 198,
+    "rockerNoseIn": 3.6,
+    "rockerTailIn": 1.2,
+    "railFullness": 0.9,
+    "bottom": "flat",
+    "tail": "round",
+    "fins": "twin",
+    "construction": "eps",
+    "glassWeightKg": 9.46
+  },
+  "defaultProduct": "t200",
+  "defaultLayout": "twin",
+  "trackingFin": {
+    "id": "track",
+    "along": 0.12,
+    "offset": 0,
+    "unpoweredDrag": 0.0018,
+    "note": "Unpowered centre tracking fin kept in the US box on the twin layout."
+  },
+  "products": {
+    "t200": {
+      "id": "t200",
+      "name": "Blue Robotics T200-class",
+      "source": "Blue Robotics T200 specifications and T200-Public-Performance-Data-10-20V-September-2019, 16 V nominal.",
+      "estimate": true,
+      "voltageV": 16,
+      "maxThrustKgf": 5.25,
+      "maxThrustN": 51.48,
+      "maxThrust12VKgf": 3.71,
+      "maxThrust20VKgf": 6.7,
+      "electricalPowerW": 390,
+      "efficiency": 0.35,
+      "unpoweredDrag": 0.0042,
+      "weightKg": 0.427,
+      "priceUsd": 240,
+      "thrustCurve": [
+        { "throttle": 0, "pwmUs": 1500, "thrustKgf": 0, "powerW": 0 },
+        { "throttle": 0.2, "pwmUs": 1580, "thrustKgf": 0.399, "powerW": 6.4 },
+        { "throttle": 0.4, "pwmUs": 1660, "thrustKgf": 1.279, "powerW": 41.6 },
+        { "throttle": 0.6, "pwmUs": 1740, "thrustKgf": 2.431, "powerW": 112 },
+        { "throttle": 0.8, "pwmUs": 1820, "thrustKgf": 3.819, "powerW": 223.8 },
+        { "throttle": 1, "pwmUs": 1900, "thrustKgf": 5.245, "powerW": 381.3 }
+      ]
+    },
+    "bixpyK1": {
+      "id": "bixpyK1",
+      "name": "Bixpy K-1-class",
+      "source": "Bixpy K-1 product page: up to 38 lb (17.2 kgf) with PP-768, 33 lb with PP-384, motor 2.8 lb (1.3 kg). Power is an estimate; Bixpy does not publish a thrust-vs-throttle curve.",
+      "estimate": true,
+      "voltageV": 25.6,
+      "maxThrustKgf": 17.2,
+      "maxThrustN": 168.67,
+      "maxThrustPp384Kgf": 14.97,
+      "electricalPowerW": 700,
+      "efficiency": 0.35,
+      "unpoweredDrag": 0.005,
+      "weightKg": 1.3,
+      "priceUsd": 749,
+      "thrustCurve": [
+        { "throttle": 0, "thrustKgf": 0, "powerW": 0 },
+        { "throttle": 0.25, "thrustKgf": 3.4, "powerW": 90 },
+        { "throttle": 0.5, "thrustKgf": 7.6, "powerW": 240 },
+        { "throttle": 0.75, "thrustKgf": 12.4, "powerW": 450 },
+        { "throttle": 1, "thrustKgf": 17.2, "powerW": 700 }
+      ]
+    }
+  },
+  "unitDefaults": {
+    "maxThrustKgf": 5.25,
+    "maxThrustN": 51.48,
+    "electricalPowerW": 390,
+    "efficiency": 0.35,
+    "unpoweredDrag": 0.0042,
+    "weightKg": 0.427
+  },
+  "battery": {
+    "capacityWh": 520,
+    "weightKg": 5.8,
+    "placementAlong": 0.42,
+    "placementOffset": 0,
+    "note": "Estimate: 520 Wh sits in the 400-650 Wh session band. Weight is an estimate for a ~500-640 Wh pack."
+  },
+  "productBatteries": {
+    "t200": {
+      "capacityWh": 520,
+      "weightKg": 5.8,
+      "placementAlong": 0.42,
+      "placementOffset": 0
+    },
+    "bixpyK1": {
+      "capacityWh": 384,
+      "weightKg": 3.63,
+      "placementAlong": 0.42,
+      "placementOffset": 0,
+      "note": "Bixpy PP-384: 384 Wh, 8 lb (3.63 kg). PP-768 is 768 Wh."
+    }
+  },
+  "layouts": {
+    "centre": [{ "id": "c1", "along": 0.16, "offset": 0 }],
+    "twin": [
+      { "id": "tL", "along": 0.15, "offset": -0.28 },
+      { "id": "tR", "along": 0.15, "offset": 0.28 }
+    ],
+    "thruster": [
+      { "id": "thL", "along": 0.16, "offset": -0.26 },
+      { "id": "thC", "along": 0.12, "offset": 0 },
+      { "id": "thR", "along": 0.16, "offset": 0.26 }
+    ],
+    "quad": [
+      { "id": "qFL", "along": 0.24, "offset": -0.3 },
+      { "id": "qFR", "along": 0.24, "offset": 0.3 },
+      { "id": "qAL", "along": 0.13, "offset": -0.22 },
+      { "id": "qAR", "along": 0.13, "offset": 0.22 }
+    ]
+  },
+  "layoutTrackingFin": {
+    "centre": false,
+    "twin": true,
+    "thruster": false,
+    "quad": false
+  },
+  "compareLayouts": ["unpowered", "centre", "twin", "quad"],
+  "ranges": {
+    "maxThrustKgf": [1, 20],
+    "electricalPowerW": [80, 1600],
+    "efficiency": [0.25, 0.8],
+    "unpoweredDrag": [0.001, 0.012],
+    "unitWeightKg": [0.3, 4],
+    "batteryWh": [200, 800],
+    "batteryKg": [1.2, 12],
+    "along": [0.05, 0.55],
+    "offset": [-0.45, 0.45]
+  }
+}

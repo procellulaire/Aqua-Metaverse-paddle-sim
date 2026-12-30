@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { BoardShape } from "../physics/board";
+import type { EfinConfig } from "../physics/efin";
 import type { WaveComponent } from "../physics/spectrum";
 import type { TerrainModel } from "../terrain/bathymetry";
 import type { Spot } from "../spots";
@@ -21,7 +22,7 @@ export class SurfScene {
   wind: THREE.Points;
   ice: THREE.Mesh;
   mode: CameraMode = "orbit";
-  orbit = { theta: 0.9, phi: 1.18, radius: 78, target: new THREE.Vector3() };
+  orbit = { theta: 0.9, phi: 1.18, radius: 28, target: new THREE.Vector3() };
   private depthTex: THREE.DataTexture | null = null;
   private heightAt: ((x: number, z: number) => number) | null = null;
   private waterLevel = 0;
@@ -143,9 +144,9 @@ export class SurfScene {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
   }
 
-  setBoard(shape: BoardShape): void {
+  setBoard(shape: BoardShape, efin?: EfinConfig | null): void {
     this.scene.remove(this.board);
-    this.board = buildBoardMesh(shape);
+    this.board = buildBoardMesh(shape, efin);
     this.board.add(this.surfer);
     this.surfer.position.set(0, 0.08, -0.1);
     this.scene.add(this.board);
@@ -260,11 +261,11 @@ export class SurfScene {
     const face = (beachFacingDeg * Math.PI) / 180;
     this.orbit.theta = Math.atan2(Math.sin(face), -Math.cos(face));
     this.orbit.phi = 1.18;
-    this.orbit.radius = 78;
+    this.orbit.radius = 28;
     this.camera.position.set(
-      target.x + 78 * Math.sin(1.18) * Math.sin(this.orbit.theta),
-      target.y + 78 * Math.cos(1.18),
-      target.z + 78 * Math.sin(1.18) * Math.cos(this.orbit.theta),
+      target.x + 28 * Math.sin(1.18) * Math.sin(this.orbit.theta),
+      target.y + 28 * Math.cos(1.18),
+      target.z + 28 * Math.sin(1.18) * Math.cos(this.orbit.theta),
     );
     this.camera.lookAt(target);
   }
@@ -280,12 +281,12 @@ export class SurfScene {
       this.liftCameraAboveGround();
       this.camera.lookAt(target);
     } else if (this.mode === "chase") {
-      const back = new THREE.Vector3(-Math.sin(heading) * 9, 3.4, Math.cos(heading) * 9);
+      const back = new THREE.Vector3(-Math.sin(heading) * 7.4, 4.1, Math.cos(heading) * 7.4);
       const desired = board.clone().add(back);
       if (this.camera.position.distanceTo(desired) > 40) this.camera.position.copy(desired);
       else this.camera.position.lerp(desired, 0.18);
-      this.liftCameraAboveGround();
-      this.camera.lookAt(board.x, board.y + 0.8, board.z);
+      this.liftCameraAboveGround(3.2);
+      this.camera.lookAt(board.x, board.y + 0.25, board.z);
     } else {
       const eye = board.clone().add(new THREE.Vector3(Math.sin(heading) * 0.2, 1.35, -Math.cos(heading) * 0.2));
       this.camera.position.copy(eye);
@@ -293,10 +294,10 @@ export class SurfScene {
     }
   }
 
-  private liftCameraAboveGround(): void {
+  private liftCameraAboveGround(clearance = 8): void {
     if (!this.heightAt) return;
     const ground = this.heightAt(this.camera.position.x, this.camera.position.z) - this.waterLevel;
-    this.camera.position.y = Math.max(this.camera.position.y, ground + 8, 4);
+    this.camera.position.y = Math.max(this.camera.position.y, ground + clearance, clearance > 4 ? 4 : 1.4);
   }
 
   render(): void {

@@ -1,17 +1,28 @@
 import * as THREE from "three";
 import type { BoardShape } from "../physics/board";
+import type { EfinConfig } from "../physics/efin";
 
 function outlineWidth(shape: BoardShape, t: number): number {
   // t: 0 tail -> 1 nose
-  const tail =
-    shape.tail === "pin" ? 0.28 : shape.tail === "swallow" ? 0.78 : shape.tail === "round" ? 0.62 : shape.tail === "square" ? 0.84 : 0.74;
-  const nose = 0.22;
+  const fishSup = shape.widthIn >= 28;
+  const tail = fishSup
+    ? 0.78
+    : shape.tail === "pin"
+      ? 0.28
+      : shape.tail === "swallow"
+        ? 0.78
+        : shape.tail === "round"
+          ? 0.62
+          : shape.tail === "square"
+            ? 0.84
+            : 0.74;
+  const nose = fishSup ? 0.34 : 0.22;
   const mid = 1;
   if (t < 0.45) return THREE.MathUtils.lerp(tail, mid, t / 0.45);
   return THREE.MathUtils.lerp(mid, nose, (t - 0.45) / 0.55);
 }
 
-export function buildBoardMesh(shape: BoardShape): THREE.Group {
+export function buildBoardMesh(shape: BoardShape, efin?: EfinConfig | null): THREE.Group {
   const group = new THREE.Group();
   const length = shape.lengthIn * 0.0254;
   const width = shape.widthIn * 0.0254;
@@ -86,17 +97,38 @@ export function buildBoardMesh(shape: BoardShape): THREE.Group {
   group.add(deck);
 
   const finMat = new THREE.MeshStandardMaterial({ color: 0x1b1f24, roughness: 0.4 });
-  const finCount = shape.fins === "single" ? 1 : shape.fins === "twin" ? 2 : shape.fins === "quad" ? 4 : 3;
-  for (let i = 0; i < finCount; i++) {
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.11, 0.09), finMat);
-    const spread = finCount === 1 ? 0 : (i - (finCount - 1) / 2) * 0.08;
-    fin.position.set(spread, -0.04, -length * 0.38);
-    group.add(fin);
-  }
-  if (shape.fins === "five") {
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.1, 0.08), finMat);
-    fin.position.set(0, -0.04, -length * 0.4);
-    group.add(fin);
+  const efinMat = new THREE.MeshStandardMaterial({ color: 0x2f6f78, roughness: 0.35, metalness: 0.25 });
+  if (efin?.enabled && efin.units.length) {
+    for (const unit of efin.units) {
+      const pod = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 0.16), efinMat);
+      const z = (unit.along - 0.5) * length;
+      pod.position.set(unit.offset * width, -0.05, z);
+      group.add(pod);
+    }
+    if (efin.trackingFin) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.12, 0.1), finMat);
+      fin.position.set(0, -0.05, (0.12 - 0.5) * length);
+      group.add(fin);
+    }
+    const pack = new THREE.Mesh(
+      new THREE.BoxGeometry(width * 0.28, 0.035, length * 0.16),
+      new THREE.MeshStandardMaterial({ color: 0x1d2a24, roughness: 0.55 }),
+    );
+    pack.position.set(efin.battery.placementOffset * width, thick * 0.42, (efin.battery.placementAlong - 0.5) * length);
+    group.add(pack);
+  } else {
+    const finCount = shape.fins === "single" ? 1 : shape.fins === "twin" ? 2 : shape.fins === "quad" ? 4 : 3;
+    for (let i = 0; i < finCount; i++) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.11, 0.09), finMat);
+      const spread = finCount === 1 ? 0 : (i - (finCount - 1) / 2) * 0.08;
+      fin.position.set(spread, -0.04, -length * 0.38);
+      group.add(fin);
+    }
+    if (shape.fins === "five") {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.1, 0.08), finMat);
+      fin.position.set(0, -0.04, -length * 0.4);
+      group.add(fin);
+    }
   }
 
   group.userData.length = length;

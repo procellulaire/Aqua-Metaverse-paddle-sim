@@ -3,9 +3,29 @@ import * as THREE from "three";
 import { fetchConditions, nearestIndex, sampleHour, type ConditionsBundle, type HourSample } from "./data/feeds";
 import { cloneBoard, deriveHydro, PRESETS, type BoardShape } from "./physics/board";
 import { clamp, fromDirToTravel, waterDensity } from "./physics/constants";
+import {
+  applyHydroExtras,
+  applyLayout,
+  applyProduct,
+  catchSpeedNeeded,
+  configFromPresets,
+  extraMassKg,
+  FALLBACK_PRESETS,
+  loadEfinPresets,
+  stepPropulsion,
+  trimFromMass,
+  waveCelerity,
+  type BatteryState,
+  type EfinConfig,
+  type EfinPresetFile,
+  type FinLayoutId,
+  type ProductId,
+  type PropulsionSample,
+} from "./physics/efin";
 import { buildSpectrum } from "./physics/spectrum";
 import { emptyWaveField, sampleSurface, type WaveField } from "./physics/waves";
 import { SurfScene, type CameraMode } from "./render/scene";
+import { compareLayouts, type LayoutTrial } from "./sim/compare";
 import { createRider, stepRider, type InputState, type RiderState } from "./sim/rider";
 import { SPOTS, spotById, type Spot } from "./spots";
 import { buildTerrain, findLineup, loadBathy, type TerrainModel } from "./terrain/bathymetry";
@@ -41,15 +61,18 @@ app.innerHTML = `
       <h2>Board</h2>
       <div id="presets"></div>
       <div id="editor"></div>
+      <div id="efin"></div>
       <div id="hydro"></div>
+      <div id="compare"></div>
     </div>
+    <div class="efin-hud panel" id="efinhud"></div>
     <div class="panel bottom">
       <div class="scrub">
         <div class="time-label" id="kind">NOW</div>
         <input id="scrub" type="range" min="0" max="1" value="0" />
         <div class="time-label" id="when">loading</div>
       </div>
-      <div class="help">Orbit: drag / wheel. Surf: W paddle, A/D turn, Space takeoff, S stall. Lake and ocean use separate wave models.</div>
+      <div class="help">Orbit: drag / wheel. Surf: W paddle, A/D turn, Space takeoff, Shift throttle, S stall. E-fin numbers are adjustable estimates.</div>
     </div>
   </div>
 `;
@@ -72,6 +95,14 @@ let waves: WaveField = emptyWaveField();
 let simTime = 0;
 let last = performance.now();
 const keys = new Set<string>();
+let efinFile: EfinPresetFile = FALLBACK_PRESETS;
+let efin: EfinConfig = configFromPresets(FALLBACK_PRESETS, "twin", "t200");
+efin.enabled = false;
+let battery: BatteryState = { remainingWh: efin.battery.capacityWh };
+let propulsion: PropulsionSample | null = null;
+let throttleSlider = 0;
+let thrustUnit: "kgf" | "N" = "kgf";
+let trials: LayoutTrial[] = [];
 
 const honesty = document.querySelector("#honesty")!;
 honesty.textContent =
@@ -121,14 +152,14 @@ function slider(key: keyof BoardShape, label: string, min: number, max: number, 
 
 function renderEditor(): void {
   $("editor").innerHTML = `
-    ${slider("lengthIn", "Length (in)", 68, 120, 0.5)}
-    ${slider("widthIn", "Width (in)", 18, 24, 0.05)}
-    ${slider("thicknessIn", "Thickness (in)", 2.2, 3.5, 0.025)}
-    ${slider("volumeL", "Volume (L)", 24, 90, 0.5)}
+    ${slider("lengthIn", "Length (in)", 68, 132, 0.5)}
+    ${slider("widthIn", "Width (in)", 18, 36, 0.05)}
+    ${slider("thicknessIn", "Thickness (in)", 2.2, 6.5, 0.025)}
+    ${slider("volumeL", "Volume (L)", 24, 260, 0.5)}
     ${slider("rockerNoseIn", "Entry rocker (in)", 3.2, 7.2, 0.1)}
     ${slider("rockerTailIn", "Exit rocker (in)", 1.1, 3.2, 0.1)}
     ${slider("railFullness", "Rail fullness", 0.2, 0.95, 0.01)}
-    ${slider("glassWeightKg", "Glass / build weight (kg)", 2.2, 6.5, 0.1)}
+    ${slider("glassWeightKg", "Glass / build weight (kg)", 2.2, 12, 0.1)}
     <label class="slider">Bottom
       <select data-key="bottom">
         ${["flat", "single", "double", "vee", "channels"].map((v) => `<option ${board.bottom === v ? "selected" : ""}>${v}</option>`).join("")}
@@ -149,6 +180,85 @@ function renderEditor(): void {
         ${["pu", "eps", "xps"].map((v) => `<option ${board.construction === v ? "selected" : ""}>${v}</option>`).join("")}
       </select>
     </label>
+  `;
+  renderEfinEditor();
+}
+
+function efinSlider(key: string, label: string, min: number, max: number, step: number, value: number): string {
+  return `<label class="slider">${label}<span>${value}</span><input data-efin="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${value}" /></label>`;
+}
+
+function renderEfinEditor(): void {
+  const r = efinFile.ranges;
+  $("efin").innerHTML = `
+    <h2>Electric fins</h2>
+    <p class="muted">${efinFile.note}</p>
+    <label class="slider">Powered module
+      <select data-efin="enabled">
+        <option value="0" ${efin.enabled ? "" : "selected"}>Off</option>
+        <option value="1" ${efin.enabled ? "selected" : ""}>On</option>
+      </select>
+    </label>
+    <label class="slider">Drive preset
+      <select data-efin="product">
+        ${Object.values(efinFile.products)
+          .map((p) => `<option value="${p.id}" ${efin.productId === p.id ? "selected" : ""}>${p.name}</option>`)
+          .join("")}
+      </select>
+    </label>
+    <p class="muted">${efinFile.products[efin.productId]?.source ?? ""} Figures remain adjustable estimates.</p>
+    <label class="slider">Layout
+      <select data-efin="layout">
+        ${(["centre", "twin", "thruster", "quad"] as FinLayoutId[])
+          .map((v) => `<option value="${v}" ${efin.layout === v ? "selected" : ""}>${v === "centre" ? "single centre" : v} (${efinFile.layouts[v].length})</option>`)
+          .join("")}
+      </select>
+    </label>
+    <p class="muted">${
+      efin.trackingFin
+        ? "Twin default: two drives under the tail, plus an unpowered centre tracking fin."
+        : efin.layout === "centre"
+          ? "Single centre drive, Bixpy K-1-class or one T200 in the US box."
+          : "Adjustable layout estimate."
+    }</p>
+    <p class="muted">All-up estimate ${efinFile.allUp.totalKg} kg. Cruise ${efinFile.targets.cruiseThrustKgf[0]}–${efinFile.targets.cruiseThrustKgf[1]} kgf at ${efinFile.targets.cruiseSpeedKmh[0]}–${efinFile.targets.cruiseSpeedKmh[1]} km/h, ${efinFile.targets.cruisePowerW[0]}–${efinFile.targets.cruisePowerW[1]} W. Burst ${efinFile.targets.burstThrustKgf[0]}–${efinFile.targets.burstThrustKgf[1]} kgf. Battery ${efinFile.targets.batteryWh[0]}–${efinFile.targets.batteryWh[1]} Wh.</p>
+    <label class="slider">Thrust unit
+      <select data-efin="thrustUnit">
+        <option value="kgf" ${thrustUnit === "kgf" ? "selected" : ""}>kgf</option>
+        <option value="N" ${thrustUnit === "N" ? "selected" : ""}>N</option>
+      </select>
+    </label>
+    ${
+      thrustUnit === "N"
+        ? efinSlider("maxThrustN", "Max thrust per unit (N, estimate)", r.maxThrustKgf[0] * 9.80665, r.maxThrustKgf[1] * 9.80665, 1, Number((efin.maxThrustKgf * 9.80665).toFixed(0)))
+        : efinSlider("maxThrustKgf", "Max thrust per unit (kgf, estimate)", r.maxThrustKgf[0], r.maxThrustKgf[1], 0.1, efin.maxThrustKgf)
+    }
+    <p class="muted">Per-unit max is ${(efin.maxThrustKgf).toFixed(1)} kgf · ${(efin.maxThrustKgf * 9.80665).toFixed(0)} N. Adjustable estimate.</p>
+    ${efinSlider("electricalPowerW", "Electrical power per unit (W, estimate)", r.electricalPowerW[0], r.electricalPowerW[1], 10, efin.electricalPowerW)}
+    ${efinSlider("efficiency", "Efficiency (estimate)", r.efficiency[0], r.efficiency[1], 0.01, efin.efficiency)}
+    ${efinSlider("unpoweredDrag", "Unpowered added drag (estimate)", r.unpoweredDrag[0], r.unpoweredDrag[1], 0.0005, efin.unpoweredDrag)}
+    ${efinSlider("unitWeightKg", "Unit weight (kg, estimate)", r.unitWeightKg[0], r.unitWeightKg[1], 0.05, efin.unitWeightKg)}
+    ${efin.units
+      .map(
+        (u, i) => `
+      ${efinSlider(`along-${i}`, `${u.id} along length`, r.along[0], r.along[1], 0.01, u.along)}
+      ${efinSlider(`offset-${i}`, `${u.id} offset from stringer`, r.offset[0], r.offset[1], 0.01, u.offset)}
+    `,
+      )
+      .join("")}
+    ${efinSlider("batteryWh", "Battery (Wh, estimate)", r.batteryWh[0], r.batteryWh[1], 5, efin.battery.capacityWh)}
+    ${efinSlider("batteryKg", "Battery weight (kg, estimate)", r.batteryKg[0], r.batteryKg[1], 0.1, efin.battery.weightKg)}
+    ${efinSlider("batteryAlong", "Battery placement along length", 0.15, 0.8, 0.01, efin.battery.placementAlong)}
+    <label class="slider">Throttle<span>${Math.round(currentThrottle() * 100)}%</span>
+      <input id="throttle" data-efin="throttle" type="range" min="0" max="1" step="0.01" value="${throttleSlider}" />
+    </label>
+    <label class="slider">Differential thrust steering
+      <select data-efin="differential">
+        <option value="0" ${efin.differential ? "" : "selected"}>Off</option>
+        <option value="1" ${efin.differential ? "selected" : ""}>On (twin / quad)</option>
+      </select>
+    </label>
+    <button class="preset" id="runCompare" type="button">Compare twin vs single vs quad on SW lake swell</button>
   `;
 }
 
@@ -245,6 +355,7 @@ function renderConditions(): void {
   const hydro = currentHydro();
   if (!s) {
     $("conditions").innerHTML = `<p class="muted">Loading feeds…</p>`;
+    renderEfinHud();
     return;
   }
   const rideable = spot.track === "lake" ? s.tp >= 3.8 && s.hs >= 0.6 : s.hs >= 0.8;
@@ -278,16 +389,79 @@ function renderConditions(): void {
     <div class="row"><span>Turn / catch</span><b>${hydro.turnRate.toFixed(2)} / ${hydro.catchEase.toFixed(2)}</b></div>
     <div class="row"><span>Ride</span><b>${rider.mode} · ${rider.speed.toFixed(1)} m/s</b></div>
   `;
+  renderEfinHud();
+  renderCompare();
   $("kind").textContent = drive === "live" ? s.kind.toUpperCase() : "SCENARIO";
   $("when").textContent = s.time.replace("T", " ");
+}
+
+function activePeriod(): number {
+  if (drive === "lakeClassic") return 5.4;
+  if (drive === "oceanXL") return 15;
+  return currentSample()?.tp ?? (spot.track === "lake" ? 4 : 12);
+}
+
+function renderEfinHud(): void {
+  const depth = terrain ? terrain.sampleDepth(rider.x, rider.z) : 2.5;
+  const period = activePeriod();
+  const celerity = waveCelerity(period, depth);
+  const need = catchSpeedNeeded(period, depth, 9);
+  const speedKmh = rider.speed * 3.6;
+  const match = rider.speed / Math.max(0.2, need);
+  const catchLabel = match >= 1 ? "matched — can catch" : match >= 0.85 ? "closing" : "short of catch speed";
+  const p = propulsion;
+  const loads = rideLoads();
+  const allUp = loads.riderKg + loads.suitKg + (currentHydro().massKg);
+  $("efinhud").innerHTML = `
+    <h2>E-fin HUD</h2>
+    <div class="row"><span>Ride</span><b>${rider.mode}</b></div>
+    <div class="row"><span>Speed</span><b>${rider.speed.toFixed(2)} m/s · ${speedKmh.toFixed(1)} km/h</b></div>
+    <div class="row"><span>Wave celerity</span><b>${celerity.toFixed(2)} m/s · ${(celerity * 3.6).toFixed(1)} km/h</b></div>
+    <div class="row"><span>Catch target</span><b>${(need * 3.6).toFixed(1)} km/h · ${catchLabel}</b></div>
+    <div class="row"><span>Thrust</span><b>${(p?.thrustN ?? 0).toFixed(0)} N · ${(p?.thrustKgf ?? 0).toFixed(1)} kgf</b></div>
+    <div class="row"><span>Power</span><b>${(p?.powerW ?? 0).toFixed(0)} W</b></div>
+    <div class="row"><span>Battery</span><b>${((p?.remainingFrac ?? 1) * 100).toFixed(0)}% · ${(p?.runtimeMin ?? 0).toFixed(0)} min</b></div>
+    <div class="row"><span>All-up</span><b>${allUp.toFixed(0)} kg estimate</b></div>
+    <p class="muted">Catch target 8–10 km/h is an estimate. Thruster numbers are adjustable estimates. Lake and ocean tracks stay separate.</p>
+  `;
+}
+
+function renderCompare(): void {
+  if (!trials.length) {
+    $("compare").innerHTML = "";
+    return;
+  }
+  $("compare").innerHTML = `
+    <h2>Layout comparison</h2>
+    <p class="muted">Same SW lake swell. Twin vs single vs quad, adjustable estimates.</p>
+    ${trials
+      .map(
+        (t) =>
+          `<div class="row"><span>${t.layout}</span><b>${t.caught ? `${t.timeToCatchS?.toFixed(1)} s` : "no catch"} · ${t.topSpeed.toFixed(1)} m/s · ${t.layout === "unpowered" ? "paddle" : `${t.runtimeMin.toFixed(0)} min`} · stab ${t.stability.toFixed(2)}</b></div>`,
+      )
+      .join("")}
+  `;
+}
+
+function rideLoads(): { riderKg: number; suitKg: number } {
+  if (board.lengthIn >= 120 || efin.enabled) {
+    return { riderKg: efinFile.allUp.riderKg, suitKg: efinFile.allUp.suitGearKg };
+  }
+  const s = currentSample();
+  return { riderKg: 80, suitKg: (s?.sst ?? 12) < 10 ? 4.2 : 1.2 };
 }
 
 function currentHydro() {
   const s = currentSample();
   const rho = waterDensity(spot.track, s?.sst ?? null);
   const chop = spot.track === "lake" ? 0.7 : 0.25;
-  const suit = (s?.sst ?? 12) < 10 ? 4.2 : 1.2;
-  return deriveHydro(board, rho, 80, suit, chop);
+  const loads = rideLoads();
+  const hydro = deriveHydro(board, rho, loads.riderKg, loads.suitKg, chop, extraMassKg(efin, efinFile));
+  return applyHydroExtras(hydro, 0, propulsion?.extraDrag ?? 0, trimFromMass(efin, board));
+}
+
+function refreshBoardMesh(): void {
+  scene.setBoard(board, efin.enabled ? efin : null);
 }
 
 async function loadSpot(next: Spot): Promise<void> {
@@ -302,7 +476,7 @@ async function loadSpot(next: Spot): Promise<void> {
   scene.frameSpot(new THREE.Vector3(lineup.x, 1.5, lineup.z), spot.beachFacingDeg);
   if (spot.track === "lake" && board.name === PRESETS.gun.name) {
     board = cloneBoard(PRESETS.lakeEgg);
-    scene.setBoard(board);
+    refreshBoardMesh();
     renderPresets();
     renderEditor();
   }
@@ -335,11 +509,28 @@ function bindUi(): void {
     }
     const presetBtn = t.closest("[data-preset]") as HTMLElement | null;
     if (presetBtn?.dataset.preset) {
-      board = cloneBoard(PRESETS[presetBtn.dataset.preset]);
-      scene.setBoard(board);
+      const id = presetBtn.dataset.preset;
+      board = cloneBoard(id === "lakeSup" ? efinFile.lakeSup : PRESETS[id]);
+      if (id === "lakeSup") {
+        efin = configFromPresets(efinFile, efinFile.defaultLayout, efinFile.defaultProduct);
+        efin.enabled = true;
+        battery = { remainingWh: efin.battery.capacityWh };
+      }
+      refreshBoardMesh();
       renderPresets();
       renderEditor();
       renderConditions();
+    }
+    if ((t.closest("#runCompare") as HTMLElement | null) && terrain) {
+      trials = compareLayouts(
+        board,
+        efin,
+        efinFile.layouts,
+        terrain,
+        { x: rider.x, z: rider.z, heading: rider.heading },
+        efinFile,
+      );
+      renderCompare();
     }
     const camBtn = t.closest("[data-cam]") as HTMLElement | null;
     if (camBtn?.dataset.cam) {
@@ -355,6 +546,11 @@ function bindUi(): void {
       renderConditions();
       return;
     }
+    const efinKey = t.dataset.efin;
+    if (efinKey) {
+      applyEfinInput(efinKey, t);
+      return;
+    }
     const key = t.dataset.key as keyof BoardShape | undefined;
     if (!key) return;
     if (t.tagName === "SELECT") {
@@ -365,7 +561,7 @@ function bindUi(): void {
       if (span) span.textContent = String(board[key]);
     }
     board.name = "Custom";
-    scene.setBoard(board);
+    refreshBoardMesh();
     renderPresets();
     renderConditions();
   });
@@ -376,13 +572,54 @@ function bindUi(): void {
   window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 }
 
+function applyEfinInput(key: string, t: HTMLInputElement): void {
+  if (key === "enabled") efin.enabled = t.value === "1";
+  else if (key === "layout") {
+    efin = applyLayout(efin, efinFile, t.value as FinLayoutId);
+    renderEfinEditor();
+  } else if (key === "product") {
+    efin = applyProduct(efin, efinFile, t.value as ProductId);
+    battery = { remainingWh: efin.battery.capacityWh };
+    renderEfinEditor();
+  } else if (key === "differential") efin.differential = t.value === "1";
+  else if (key === "thrustUnit") {
+    thrustUnit = t.value === "N" ? "N" : "kgf";
+    renderEfinEditor();
+  } else if (key === "throttle") throttleSlider = Number(t.value);
+  else if (key === "maxThrustKgf") efin.maxThrustKgf = Number(t.value);
+  else if (key === "maxThrustN") efin.maxThrustKgf = Number(t.value) / 9.80665;
+  else if (key === "electricalPowerW") efin.electricalPowerW = Number(t.value);
+  else if (key === "efficiency") efin.efficiency = Number(t.value);
+  else if (key === "unpoweredDrag") efin.unpoweredDrag = Number(t.value);
+  else if (key === "unitWeightKg") efin.unitWeightKg = Number(t.value);
+  else if (key === "batteryWh") {
+    efin.battery.capacityWh = Number(t.value);
+    battery.remainingWh = Math.min(battery.remainingWh, efin.battery.capacityWh);
+  } else if (key === "batteryKg") efin.battery.weightKg = Number(t.value);
+  else if (key === "batteryAlong") efin.battery.placementAlong = Number(t.value);
+  else if (key.startsWith("along-")) efin.units[Number(key.slice(6))].along = Number(t.value);
+  else if (key.startsWith("offset-")) efin.units[Number(key.slice(7))].offset = Number(t.value);
+  const span = t.parentElement?.querySelector("span");
+  if (span && t.type === "range") span.textContent = key === "throttle" ? `${Math.round(Number(t.value) * 100)}%` : String(t.value);
+  refreshBoardMesh();
+  renderConditions();
+}
+
+function currentThrottle(): number {
+  return Math.max(throttleSlider, keys.has("shift") ? 1 : 0);
+}
+
 function inputState(): InputState {
+  const left = keys.has("a") || keys.has("arrowleft");
+  const right = keys.has("d") || keys.has("arrowright");
   return {
     paddle: keys.has("w") || keys.has("arrowup"),
-    left: keys.has("a") || keys.has("arrowleft"),
-    right: keys.has("d") || keys.has("arrowright"),
-    takeoff: keys.has(" ") || keys.has("shift"),
+    left,
+    right,
+    takeoff: keys.has(" "),
     brake: keys.has("s") || keys.has("arrowdown"),
+    throttle: currentThrottle(),
+    steer: (right ? 1 : 0) - (left ? 1 : 0),
   };
 }
 
@@ -392,8 +629,20 @@ function tick(now: number): void {
   simTime += dt;
   const sample = currentSample();
   if (terrain) {
+    const input = inputState();
+    const hydroPreview = currentHydro();
+    const stepped = stepPropulsion(efin, battery, input.throttle, input.steer, hydroPreview.widthM, dt, efinFile);
+    battery = stepped.battery;
+    propulsion = { ...stepped.sample, trim: trimFromMass(efin, board) };
     const hydro = currentHydro();
-    rider = stepRider(rider, inputState(), hydro, waves, terrain, simTime, dt, sample?.fromDeg ?? spot.idealSwellFromDeg);
+    const loads = rideLoads();
+    const catchNeed = catchSpeedNeeded(activePeriod(), terrain.sampleDepth(rider.x, rider.z), 9);
+    rider = stepRider(rider, input, hydro, waves, terrain, simTime, dt, sample?.fromDeg ?? spot.idealSwellFromDeg, {
+      thrustN: propulsion.thrustN,
+      yawNm: propulsion.yawNm,
+      massKg: loads.riderKg + loads.suitKg + hydro.massKg,
+      catchNeed,
+    });
     const surf = sampleSurface(waves, terrain, rider.x, rider.z, simTime);
     const pitch = Math.atan(surf.dz) * 0.65;
     const roll = Math.atan(surf.dx) * 0.65;
@@ -415,7 +664,10 @@ function tick(now: number): void {
       fog: clamp(((sample?.cloud ?? 0) / 100) * 0.4 + (air < 0 ? 0.25 : 0), 0, 1),
     });
     scene.updateCamera(scene.board.position, rider.heading);
-    if (Math.floor(now / 250) !== Math.floor((now - dt * 1000) / 250)) renderConditions();
+    if (Math.floor(now / 250) !== Math.floor((now - dt * 1000) / 250)) {
+      renderConditions();
+      renderEfinHud();
+    }
   }
   scene.render();
   requestAnimationFrame(tick);
@@ -428,8 +680,67 @@ renderEditor();
 bindUi();
 try {
   scene = new SurfScene(canvas);
-  scene.setBoard(board);
+  scene.setBoard(board, null);
+  void loadEfinPresets().then((file) => {
+    efinFile = file;
+    PRESETS.lakeSup = { ...file.lakeSup };
+    efin = configFromPresets(file, file.defaultLayout, file.defaultProduct);
+    efin.enabled = false;
+    battery = { remainingWh: efin.battery.capacityWh };
+    renderPresets();
+    renderEditor();
+  });
   void loadSpot(spot).then(() => requestAnimationFrame(tick));
+  (window as unknown as { __breakline: unknown }).__breakline = {
+    snapshot: () => ({
+      spot: spot.id,
+      track: spot.track,
+      drive,
+      board: board.name,
+      mode: rider.mode,
+      speed: rider.speed,
+      heading: rider.heading,
+      efinEnabled: efin.enabled,
+      layout: efin.layout,
+      throttle: currentThrottle(),
+      thrustN: propulsion?.thrustN ?? 0,
+      powerW: propulsion?.powerW ?? 0,
+      remainingWh: battery.remainingWh,
+      runtimeMin: propulsion?.runtimeMin ?? 0,
+      catchNeed: terrain ? catchSpeedNeeded(activePeriod(), terrain.sampleDepth(rider.x, rider.z), 9) : null,
+      product: efin.productId,
+      trackingFin: efin.trackingFin,
+      speedKmh: rider.speed * 3.6,
+      trials,
+    }),
+    selectPreset: (id: string) => {
+      const btn = document.querySelector(`[data-preset="${id}"]`) as HTMLButtonElement | null;
+      btn?.click();
+    },
+    setDrive: (id: Drive) => {
+      const btn = document.querySelector(`[data-drive="${id}"]`) as HTMLButtonElement | null;
+      btn?.click();
+    },
+    setCam: (id: CameraMode) => {
+      const btn = document.querySelector(`[data-cam="${id}"]`) as HTMLButtonElement | null;
+      btn?.click();
+    },
+    setThrottle: (value: number) => {
+      throttleSlider = Math.max(0, Math.min(1, value));
+      const slider = document.querySelector("#throttle") as HTMLInputElement | null;
+      if (slider) {
+        slider.value = String(throttleSlider);
+        slider.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    },
+    holdKeys: (list: string[]) => {
+      keys.clear();
+      for (const k of list) keys.add(k.toLowerCase());
+    },
+    runCompare: () => {
+      (document.querySelector("#runCompare") as HTMLButtonElement | null)?.click();
+    },
+  };
 } catch (err) {
   const msg = document.createElement("pre");
   msg.style.cssText = "position:absolute;left:16px;bottom:80px;color:#e07a6a;z-index:5;white-space:pre-wrap";

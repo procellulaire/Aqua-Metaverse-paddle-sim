@@ -117,6 +117,21 @@ export const PRESETS: Record<string, BoardShape> = {
     construction: "pu",
     glassWeightKg: 5.2,
   },
+  lakeSup: {
+    name: "Lake SUP fish 10'3\"",
+    lengthIn: 123,
+    widthIn: 32,
+    thicknessIn: 5.5,
+    volumeL: 198,
+    rockerNoseIn: 3.6,
+    rockerTailIn: 1.2,
+    railFullness: 0.9,
+    bottom: "flat",
+    tail: "round",
+    fins: "twin",
+    construction: "eps",
+    glassWeightKg: 9.46,
+  },
 };
 
 export const PARAM_RANGES = {
@@ -240,12 +255,13 @@ export function deriveHydro(
   riderKg: number,
   suitKg: number,
   chop: number,
+  extraMassKg = 0,
 ): BoardHydro {
   const lengthM = inches(shape.lengthIn);
   const widthM = inches(shape.widthIn);
   const thicknessM = inches(shape.thicknessIn);
   const volumeM3 = shape.volumeL / 1000;
-  const massKg = boardMassKg(shape);
+  const massKg = boardMassKg(shape) + extraMassKg;
   const areaM2 = lengthM * widthM * 0.72;
   const totalKg = riderKg + suitKg + massKg;
   const buoyancyN = volumeM3 * rho * 9.80665;
@@ -254,7 +270,7 @@ export function deriveHydro(
 
   const rocker = (shape.rockerNoseIn + shape.rockerTailIn) / 2;
   const flat = clamp(1.25 - rocker / 8, 0.55, 1.2);
-  const areaFactor = clamp(areaM2 / 0.95, 0.7, 1.35);
+  const areaFactor = clamp(areaM2 / 0.95, 0.7, 2.1);
   const lift = bottomLift(shape.bottom) * tailLift(shape.tail) * lerp(0.92, 1.08, shape.railFullness);
   const glide = clamp(flat * areaFactor * lift * finSpeed(shape.fins) * (rho / 1000), 0.55, 1.55);
   const drag =
