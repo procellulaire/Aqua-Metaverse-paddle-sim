@@ -1,0 +1,24 @@
+{
+  "name": "lake-ocean-surf-sim",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser 3D surf spot simulator for Lake Ontario wind swell and ocean breaks, driven by live and forecast conditions.",
+  "scripts": {
+    "dev": "node server.mjs --dev",
+    "build": "tsc --noEmit && vite build",
+    "start": "node server.mjs",
+    "preview": "npm run build && npm start",
+    "test": "node --import tsx --test tests/*.test.ts"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@types/three": "^0.188.0",
+    "three": "^0.188.0",
+    "tsx": "^4.23.18",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

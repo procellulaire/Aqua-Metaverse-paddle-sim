@@ -1,0 +1,305 @@
+import * as THREE from "three";
+import type { BoardShape } from "../physics/board";
+import type { WaveComponent } from "../physics/spectrum";
+import type { TerrainModel } from "../terrain/bathymetry";
+import type { Spot } from "../spots";
+import { buildBoardMesh, buildSurfer } from "./boardMesh";
+import { skyFragment, skyVertex, waterFragment, waterVertex } from "./shaders";
+
+export type CameraMode = "orbit" | "chase" | "fp";
+
+export class SurfScene {
+  renderer: THREE.WebGLRenderer;
+  scene = new THREE.Scene();
+  camera: THREE.PerspectiveCamera;
+  water!: THREE.Mesh;
+  terrainMesh!: THREE.Mesh;
+  board = new THREE.Group();
+  surfer = buildSurfer();
+  skyMat: THREE.ShaderMaterial;
+  waterMat: THREE.ShaderMaterial;
+  wind: THREE.Points;
+  ice: THREE.Mesh;
+  mode: CameraMode = "orbit";
+  orbit = { theta: 0.9, phi: 1.18, radius: 78, target: new THREE.Vector3() };
+  private depthTex: THREE.DataTexture | null = null;
+  private heightAt: ((x: number, z: number) => number) | null = null;
+  private waterLevel = 0;
+  private dragging = false;
+  private lastX = 0;
+  private lastY = 0;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: false,
+      powerPreference: "high-performance",
+      failIfMajorPerformanceCaveat: false,
+    });
+    const gl = this.renderer.getContext();
+    if (!gl) throw new Error("WebGL context is unavailable");
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 8000);
+    this.scene.fog = new THREE.FogExp2(0x8aa0aa, 0.00055);
+
+    const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x3a4a3a, 1.05);
+    const sun = new THREE.DirectionalLight(0xfff1d6, 1.25);
+    sun.position.set(80, 120, 40);
+    this.scene.add(hemi, sun);
+
+    this.skyMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uSunDir: { value: new THREE.Vector3(0.4, 0.7, 0.3) },
+        uCloud: { value: 0.3 },
+        uNight: { value: 0 },
+        uCold: { value: 0 },
+      },
+      vertexShader: skyVertex,
+      fragmentShader: skyFragment,
+      side: THREE.BackSide,
+      depthWrite: false,
+    });
+    this.scene.add(new THREE.Mesh(new THREE.SphereGeometry(4000, 24, 16), this.skyMat));
+
+    this.waterMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uCount: { value: 0 },
+        uWaveA: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) },
+        uWaveB: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) },
+        uDepth: { value: null },
+        uSize: { value: 1400 },
+        uHalf: { value: 700 },
+        uDeep: { value: new THREE.Color(0x0b3a44) },
+        uShallow: { value: new THREE.Color(0x3d8f86) },
+        uSky: { value: new THREE.Color(0x9ec4d8) },
+        uSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.2) },
+        uLake: { value: 1 },
+      },
+      vertexShader: waterVertex,
+      fragmentShader: waterFragment,
+      transparent: true,
+      side: THREE.DoubleSide,
+    });
+
+    const windGeo = new THREE.BufferGeometry();
+    const n = 400;
+    const pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      pos[i * 3] = (Math.random() - 0.5) * 600;
+      pos[i * 3 + 1] = 4 + Math.random() * 30;
+      pos[i * 3 + 2] = (Math.random() - 0.5) * 600;
+    }
+    windGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    this.wind = new THREE.Points(windGeo, new THREE.PointsMaterial({ color: 0xdde8ea, size: 0.6, transparent: true, opacity: 0.35 }));
+    this.scene.add(this.wind);
+
+    this.ice = new THREE.Mesh(
+      new THREE.PlaneGeometry(1400, 1400, 1, 1),
+      new THREE.MeshStandardMaterial({ color: 0xd7eef8, transparent: true, opacity: 0, roughness: 0.3 }),
+    );
+    this.ice.rotation.x = -Math.PI / 2;
+    this.ice.position.y = 0.05;
+    this.scene.add(this.ice);
+
+    this.bindPointer(canvas);
+    window.addEventListener("resize", () => this.resize());
+  }
+
+  private bindPointer(canvas: HTMLCanvasElement): void {
+    canvas.addEventListener("pointerdown", (e) => {
+      this.dragging = true;
+      this.lastX = e.clientX;
+      this.lastY = e.clientY;
+    });
+    window.addEventListener("pointerup", () => {
+      this.dragging = false;
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (!this.dragging || this.mode !== "orbit") return;
+      const dx = e.clientX - this.lastX;
+      const dy = e.clientY - this.lastY;
+      this.lastX = e.clientX;
+      this.lastY = e.clientY;
+      this.orbit.theta -= dx * 0.005;
+      this.orbit.phi = Math.max(0.15, Math.min(1.45, this.orbit.phi + dy * 0.005));
+    });
+    canvas.addEventListener(
+      "wheel",
+      (e) => {
+        if (this.mode !== "orbit") return;
+        this.orbit.radius = Math.max(16, Math.min(420, this.orbit.radius * (e.deltaY > 0 ? 1.08 : 0.92)));
+      },
+      { passive: true },
+    );
+  }
+
+  resize(): void {
+    this.camera.aspect = window.innerWidth / window.innerHeight;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  setBoard(shape: BoardShape): void {
+    this.scene.remove(this.board);
+    this.board = buildBoardMesh(shape);
+    this.board.add(this.surfer);
+    this.surfer.position.set(0, 0.08, -0.1);
+    this.scene.add(this.board);
+  }
+
+  setTerrain(spot: Spot, terrain: TerrainModel): void {
+    this.heightAt = (x, z) => terrain.sampleHeight(x, z);
+    this.waterLevel = terrain.waterLevelMsl;
+    if (this.terrainMesh) this.scene.remove(this.terrainMesh);
+    if (this.water) this.scene.remove(this.water);
+    const res = terrain.resolution;
+    const geo = new THREE.PlaneGeometry(terrain.sizeM, terrain.sizeM, res - 1, res - 1);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      const h = terrain.sampleHeight(x, z) - terrain.waterLevelMsl;
+      pos.setY(i, h);
+      const land = h > 0.15;
+      if (land) {
+        const dune = spot.track === "lake";
+        colors[i * 3] = dune ? 0.76 : 0.45;
+        colors[i * 3 + 1] = dune ? 0.68 : 0.42;
+        colors[i * 3 + 2] = dune ? 0.48 : 0.32;
+      } else {
+        colors[i * 3] = 0.28;
+        colors[i * 3 + 1] = 0.26;
+        colors[i * 3 + 2] = 0.2;
+      }
+    }
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+    this.terrainMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
+    this.scene.add(this.terrainMesh);
+
+    const depthData = new Float32Array(res * res);
+    for (let i = 0; i < res * res; i++) depthData[i] = Math.min(1, terrain.depths[i] / 40);
+    this.depthTex = new THREE.DataTexture(depthData, res, res, THREE.RedFormat, THREE.FloatType);
+    this.depthTex.needsUpdate = true;
+    this.depthTex.minFilter = THREE.LinearFilter;
+    this.depthTex.magFilter = THREE.LinearFilter;
+    this.waterMat.uniforms.uDepth.value = this.depthTex;
+    this.waterMat.uniforms.uSize.value = terrain.sizeM;
+    this.waterMat.uniforms.uHalf.value = terrain.sizeM / 2;
+
+    const waterGeo = new THREE.PlaneGeometry(terrain.sizeM, terrain.sizeM, 180, 180);
+    waterGeo.rotateX(-Math.PI / 2);
+    this.water = new THREE.Mesh(waterGeo, this.waterMat);
+    this.scene.add(this.water);
+
+    if (spot.track === "lake") {
+      this.waterMat.uniforms.uDeep.value.set(0x123f3c);
+      this.waterMat.uniforms.uShallow.value.set(0x4e9a7a);
+      this.waterMat.uniforms.uLake.value = 1;
+    } else {
+      this.waterMat.uniforms.uDeep.value.set(0x06243f);
+      this.waterMat.uniforms.uShallow.value.set(0x1f7ea0);
+      this.waterMat.uniforms.uLake.value = 0;
+    }
+  }
+
+  setWaves(waves: WaveComponent[], time: number): void {
+    this.waterMat.uniforms.uTime.value = time;
+    this.waterMat.uniforms.uCount.value = waves.length;
+    for (let i = 0; i < 24; i++) {
+      const a = this.waterMat.uniforms.uWaveA.value[i] as THREE.Vector4;
+      const b = this.waterMat.uniforms.uWaveB.value[i] as THREE.Vector4;
+      const w = waves[i];
+      if (!w) {
+        a.set(0, 0, 0, 0);
+        b.set(0, 0, 1, 0);
+      } else {
+        a.set(w.amp, w.omega, w.dirX, w.dirZ);
+        b.set(w.phase, w.steep, w.k, 0);
+      }
+    }
+  }
+
+  setWeather(opts: { cloud: number; night: number; cold: number; ice: number; windX: number; windZ: number; fog: number }): void {
+    this.skyMat.uniforms.uCloud.value = opts.cloud;
+    this.skyMat.uniforms.uNight.value = opts.night;
+    this.skyMat.uniforms.uCold.value = opts.cold;
+    (this.ice.material as THREE.MeshStandardMaterial).opacity = opts.ice;
+    const fog = this.scene.fog as THREE.FogExp2;
+    fog.density = 0.00035 + opts.fog * 0.0012;
+    fog.color.set(opts.cold > 0.4 ? 0xb7c6cc : 0x8aa0aa);
+    const attr = this.wind.geometry.getAttribute("position") as THREE.BufferAttribute;
+    for (let i = 0; i < attr.count; i++) {
+      let x = attr.getX(i) + opts.windX * 0.4;
+      let z = attr.getZ(i) + opts.windZ * 0.4;
+      if (x > 300) x -= 600;
+      if (x < -300) x += 600;
+      if (z > 300) z -= 600;
+      if (z < -300) z += 600;
+      attr.setXYZ(i, x, attr.getY(i), z);
+    }
+    attr.needsUpdate = true;
+    (this.wind.material as THREE.PointsMaterial).opacity = 0.15 + Math.min(0.5, Math.hypot(opts.windX, opts.windZ) * 0.03);
+  }
+
+  placeBoard(x: number, y: number, z: number, heading: number, pitch: number, roll: number, visibleRider: boolean): void {
+    this.board.position.set(x, y, z);
+    this.board.rotation.set(pitch, heading, roll, "YXZ");
+    this.surfer.visible = visibleRider;
+  }
+
+  frameSpot(target: THREE.Vector3, beachFacingDeg: number): void {
+    this.orbit.target.copy(target);
+    // Sit on the water side of the lineup, looking back toward the beach.
+    const face = (beachFacingDeg * Math.PI) / 180;
+    this.orbit.theta = Math.atan2(Math.sin(face), -Math.cos(face));
+    this.orbit.phi = 1.18;
+    this.orbit.radius = 78;
+    this.camera.position.set(
+      target.x + 78 * Math.sin(1.18) * Math.sin(this.orbit.theta),
+      target.y + 78 * Math.cos(1.18),
+      target.z + 78 * Math.sin(1.18) * Math.cos(this.orbit.theta),
+    );
+    this.camera.lookAt(target);
+  }
+
+  updateCamera(board: THREE.Vector3, heading: number): void {
+    if (this.mode === "orbit") {
+      const { theta, phi, radius, target } = this.orbit;
+      this.camera.position.set(
+        target.x + radius * Math.sin(phi) * Math.sin(theta),
+        Math.max(target.y + 6, target.y + radius * Math.cos(phi)),
+        target.z + radius * Math.sin(phi) * Math.cos(theta),
+      );
+      this.liftCameraAboveGround();
+      this.camera.lookAt(target);
+    } else if (this.mode === "chase") {
+      const back = new THREE.Vector3(-Math.sin(heading) * 9, 3.4, Math.cos(heading) * 9);
+      const desired = board.clone().add(back);
+      if (this.camera.position.distanceTo(desired) > 40) this.camera.position.copy(desired);
+      else this.camera.position.lerp(desired, 0.18);
+      this.liftCameraAboveGround();
+      this.camera.lookAt(board.x, board.y + 0.8, board.z);
+    } else {
+      const eye = board.clone().add(new THREE.Vector3(Math.sin(heading) * 0.2, 1.35, -Math.cos(heading) * 0.2));
+      this.camera.position.copy(eye);
+      this.camera.lookAt(board.x + Math.sin(heading) * 12, board.y + 0.6, board.z - Math.cos(heading) * 12);
+    }
+  }
+
+  private liftCameraAboveGround(): void {
+    if (!this.heightAt) return;
+    const ground = this.heightAt(this.camera.position.x, this.camera.position.z) - this.waterLevel;
+    this.camera.position.y = Math.max(this.camera.position.y, ground + 8, 4);
+  }
+
+  render(): void {
+    this.renderer.render(this.scene, this.camera);
+  }
+}
