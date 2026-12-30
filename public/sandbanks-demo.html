@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Breakline demo — Sandbanks</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #07141c; color: #e7f3f6; font-family: "IBM Plex Sans", "Segoe UI", sans-serif; overflow: hidden; }
+    canvas { display: block; width: 100%; height: 100%; }
+    .hud { position: fixed; inset: 0; pointer-events: none; }
+    .panel { pointer-events: auto; background: rgba(7, 20, 28, 0.82); border: 1px solid rgba(150, 210, 220, 0.22); border-radius: 14px; padding: 12px 14px; backdrop-filter: blur(8px); }
+    .top { position: absolute; left: 16px; top: 16px; max-width: min(420px, calc(100vw - 32px)); }
+    .top h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: 0.02em; }
+    .top p { margin: 0; color: #b7cdd4; font-size: 13px; line-height: 1.4; }
+    .side { position: absolute; right: 16px; top: 16px; width: min(280px, calc(100vw - 32px)); }
+    .row { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; margin: 4px 0; }
+    .row b { font-weight: 600; }
+    .muted { color: #9bb4bc; font-size: 12px; line-height: 1.4; }
+    .locked { margin-top: 10px; display: grid; gap: 4px; }
+    .locked span { font-size: 12px; color: #8aa3ab; }
+    .bottom { position: absolute; left: 16px; right: 16px; bottom: 16px; display: flex; justify-content: space-between; gap: 12px; align-items: end; }
+    .help { max-width: 640px; }
+    .touch { display: none; pointer-events: auto; gap: 8px; }
+    .touch button, .panel button { pointer-events: auto; border: 0; border-radius: 10px; background: #1d4d5c; color: white; padding: 10px 12px; font: inherit; }
+    .panel button { margin-top: 8px; margin-right: 6px; }
+    .panel button.active { background: #2f8ea3; }
+    @media (max-width: 820px) {
+      .side { top: auto; bottom: 118px; }
+      .touch { display: flex; flex-wrap: wrap; justify-content: flex-end; }
+      .bottom { flex-direction: column; align-items: stretch; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div class="hud">
+    <div class="panel top">
+      <h1>Breakline · Sandbanks</h1>
+      <p>Self-contained HTML5 demo. Only the first spot is open, and only the Outlet beach section is playable. Other spots stay locked.</p>
+    </div>
+    <div class="panel side">
+      <div class="row"><span>Section</span><b id="section">Outlet beach</b></div>
+      <div class="row"><span>Ride</span><b id="mode">paddle</b></div>
+      <div class="row"><span>Speed</span><b id="speed">0.0 km/h</b></div>
+      <div class="row"><span>Wave</span><b id="wave">—</b></div>
+      <div class="row"><span>Wind</span><b id="wind">—</b></div>
+      <div class="row"><span>Water / air</span><b id="temps">—</b></div>
+      <div class="row"><span>Score</span><b id="score">0</b></div>
+      <div class="row"><span>E-fin</span><b id="efin">off</b></div>
+      <p class="muted" id="feed">Loading embedded Sandbanks snapshot…</p>
+      <button id="seaDemo" class="active" type="button">Demo swell</button>
+      <button id="seaLive" type="button">Live snapshot</button>
+      <button id="toggleFin" type="button">E-fin</button>
+      <div class="locked">
+        <span>Presqu'ile · locked</span>
+        <span>Nazaré · locked</span>
+        <span>Mavericks · locked</span>
+        <span>Waimea · locked</span>
+        <span>Jaws · locked</span>
+      </div>
+    </div>
+    <div class="bottom">
+      <div class="panel help muted">W paddle · A/D turn · Space takeoff · Shift e-fin throttle · S stall. Stay inside the marked Outlet section. Demo swell is the playable lake sea; Live snapshot uses the embedded Open-Meteo hour.</div>
+      <div class="touch">
+        <button data-hold="a" type="button">Left</button>
+        <button data-hold="w" type="button">Paddle</button>
+        <button data-hold="d" type="button">Right</button>
+        <button data-hold=" " type="button">Takeoff</button>
+        <button data-hold="shift" type="button">Fin</button>
+      </div>
+    </div>
+  </div>
+  <script>
+  (() => {
+    const BATHY = {"n":25,"water":74.6,"elev":[43,43,44,44,45,46,46,46,47,47,48,48,49,49,49,49,50,51,51,52,52,53,54,54,54,43,43,44,44,45,46,46,46,46,47,48,49,50,50,50,50,51,51,52,52,54,54,55,55,55,44,44,44,45,45,46,46,47,47,48,49,50,50,50,51,51,51,52,52,53,54,55,55,56,56,45,45,45,45,46,46,47,48,48,49,49,50,50,51,52,52,52,52,53,54,55,55,56,57,57,45,46,46,46,47,47,48,48,49,49,50,50,51,52,52,53,53,53,54,55,56,57,57,58,58,46,46,47,48,48,48,48,49,49,50,51,51,52,52,53,53,54,55,55,56,57,58,58,59,59,46,47,48,48,49,49,49,50,51,51,52,53,53,54,55,55,56,56,57,58,59,59,60,61,61,47,48,49,50,50,50,50,51,52,52,53,54,55,56,57,57,58,59,61,61,62,62,63,63,63,49,50,50,51,51,51,52,52,53,54,55,55,57,58,60,61,63,64,66,66,67,67,66,67,67,50,51,52,52,53,53,53,54,54,56,57,57,59,61,63,64,67,69,70,71,71,71,70,70,70,52,52,53,53,54,54,55,55,56,57,59,60,62,63,66,68,70,72,74,74,74,74,74,73,72,53,54,54,54,55,55,56,57,58,59,61,62,64,66,68,71,73,76,77,78,78,78,77,76,76,55,55,55,55,56,57,57,58,60,61,63,65,67,69,71,74,76,79,81,82,82,81,80,80,79,57,57,57,57,58,58,59,60,61,63,65,67,69,71,73,75,78,81,85,86,85,84,83,82,81,59,59,59,59,60,60,61,62,63,65,67,69,71,73,75,77,80,83,87,88,87,86,85,84,83,62,62,62,62,62,62,63,64,65,68,69,71,73,75,77,78,80,83,85,86,86,85,85,84,83,65,64,64,64,64,64,65,66,68,70,72,74,75,76,78,79,80,81,83,83,84,84,84,83,83,66,65,65,65,65,65,66,67,69,71,74,76,77,77,78,78,79,79,80,81,82,82,83,82,82,66,66,65,66,66,66,67,69,70,73,75,77,77,77,78,79,79,78,78,78,78,79,80,81,81,66,66,66,66,67,67,68,70,72,74,76,78,78,77,79,80,79,78,75,74,74,76,78,79,79,66,66,66,67,67,68,69,71,72,75,77,78,79,79,78,77,77,75,74,73,73,75,77,78,80,66,66,67,68,68,69,70,71,73,76,78,79,79,80,77,75,74,73,73,73,73,74,75,78,80,66,67,68,69,70,71,72,73,74,76,77,78,78,76,75,74,73,73,73,73,73,73,74,77,79,66,67,69,70,71,72,73,74,75,76,77,77,76,74,73,73,73,73,73,73,73,73,73,75,78,67,69,70,71,72,73,75,75,75,74,74,74,74,73,73,73,73,73,73,73,73,73,73,74,76]};
+    const SNAP = {"fetchedAt":"2026-12-30T23:07:26.169Z","water":5.7,"now":{"time":"2026-12-30T18:00","hs":0.42,"tp":2.7,"from":303,"wind":13.8,"windFrom":310,"air":0.8},"best":{"time":"2026-12-27T00:00","hs":1.12,"tp":4.7,"from":247}};
+    const SIZE = 4200;
+    const PLAY = { x0: 1500, x1: 2700, z0: 2300, z1: 3500 };
+    const canvas = document.getElementById("view");
+    const ctx = canvas.getContext("2d");
+    const keys = new Set();
+    const state = {
+      x: 1800, z: 2600, heading: 40, speed: 0.6, mode: "paddle",
+      score: 0, rideTime: 0, wipe: 0, fin: false, throttle: 0,
+      sea: "demo", t: 0, camX: 1800, camZ: 2600
+    };
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(innerWidth * dpr);
+      canvas.height = Math.floor(innerHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    addEventListener("resize", resize);
+    resize();
+
+    function elev(x, z) {
+      const n = BATHY.n;
+      const u = Math.max(0, Math.min(n - 1.001, (x / SIZE) * (n - 1)));
+      const v = Math.max(0, Math.min(n - 1.001, (z / SIZE) * (n - 1)));
+      const x0 = Math.floor(u), z0 = Math.floor(v);
+      const tx = u - x0, tz = v - z0;
+      const i = (zz, xx) => BATHY.elev[zz * n + xx];
+      const a = i(z0, x0), b = i(z0, x0 + 1), c = i(z0 + 1, x0), d = i(z0 + 1, x0 + 1);
+      return a + (b - a) * tx + (c - a) * tz + (a - b - c + d) * tx * tz;
+    }
+    function depth(x, z) { return Math.max(0, BATHY.water - elev(x, z)); }
+    function inPlay(x, z) { return x >= PLAY.x0 && x <= PLAY.x1 && z >= PLAY.z0 && z <= PLAY.z1; }
+
+    function seaNow() {
+      if (state.sea === "live") return { hs: Math.max(0.18, SNAP.now.hs), tp: Math.max(2.2, SNAP.now.tp), from: SNAP.now.from };
+      return { hs: 1.15, tp: 5.4, from: 225 };
+    }
+    function waveAt(x, z, t) {
+      const sea = seaNow();
+      const travel = ((sea.from + 180) % 360) * Math.PI / 180;
+      const dirX = Math.sin(travel), dirZ = -Math.cos(travel);
+      const wavelength = Math.max(8, 1.56 * sea.tp * sea.tp);
+      const k = Math.PI * 2 / wavelength;
+      const phase = k * (x * dirX + z * dirZ) - (Math.PI * 2 / sea.tp) * t;
+      const shoal = Math.min(1.7, 0.55 + 1.4 / Math.max(0.6, depth(x, z)));
+      const h = Math.sin(phase) * sea.hs * 0.5 * shoal;
+      const face = Math.cos(phase);
+      return { h, face, wavelength, celerity: wavelength / sea.tp, dirX, dirZ, sea };
+    }
+
+    function step(dt) {
+      state.t += dt;
+      if (state.wipe > 0) {
+        state.wipe -= dt;
+        state.speed *= 0.96;
+        if (state.wipe <= 0) { state.mode = "paddle"; state.speed = 0.5; }
+        return;
+      }
+      const left = keys.has("a") || keys.has("arrowleft");
+      const right = keys.has("d") || keys.has("arrowright");
+      const paddle = keys.has("w") || keys.has("arrowup");
+      const stall = keys.has("s") || keys.has("arrowdown");
+      const takeoff = keys.has(" ") || keys.has("space");
+      const fin = state.fin && (keys.has("shift") || state.throttle > 0.05);
+      const turn = (left ? -1 : 0) + (right ? 1 : 0);
+      state.heading += turn * (state.mode === "ride" ? 78 : 52) * dt;
+      const wave = waveAt(state.x, state.z, state.t);
+      const headingRad = state.heading * Math.PI / 180;
+      let accel = 0;
+      if (state.mode === "paddle") {
+        if (paddle) accel += 1.7;
+        if (fin) accel += 2.4;
+        accel -= 0.55 + state.speed * 0.35;
+        const aligned = Math.cos(headingRad) * wave.dirZ + Math.sin(headingRad) * wave.dirX;
+        const ready = state.speed > 1.5 && aligned > -0.1 && wave.face > -0.05;
+        if (ready && (takeoff || wave.face > 0.2 || (fin && state.speed > 2.2 && wave.face > 0.05))) {
+          state.mode = "ride";
+          state.rideTime = 0;
+          state.speed = Math.max(state.speed, Math.min(6.2, wave.celerity * 0.72));
+        }
+      } else {
+        state.rideTime += dt;
+        accel += (wave.celerity * 0.82 - state.speed) * 1.6;
+        accel += Math.max(0, wave.face) * 1.2;
+        if (fin) accel += 1.1;
+        if (stall) accel -= 2.2;
+        accel -= 0.35 + state.speed * 0.12;
+        if (state.rideTime > 0.8 && (stall || state.speed < 1.4 || depth(state.x, state.z) < 0.25)) {
+          state.mode = "wipeout";
+          state.wipe = 1.1;
+          state.score += Math.round(state.rideTime * 10);
+        } else {
+          state.score += dt * 4;
+        }
+      }
+      state.speed = Math.max(0.15, Math.min(state.mode === "ride" ? 9.5 : 4.2, state.speed + accel * dt));
+      const nx = state.x + Math.sin(headingRad) * state.speed * dt * 8;
+      const nz = state.z - Math.cos(headingRad) * state.speed * dt * 8;
+      if (!inPlay(nx, nz)) {
+        state.x = Math.max(PLAY.x0 + 8, Math.min(PLAY.x1 - 8, state.x));
+        state.z = Math.max(PLAY.z0 + 8, Math.min(PLAY.z1 - 8, state.z));
+        state.speed *= 0.4;
+      } else if (depth(nx, nz) < 0.12) {
+        state.speed *= 0.3;
+        if (state.mode === "ride") { state.mode = "wipeout"; state.wipe = 0.8; }
+      } else {
+        state.x = nx; state.z = nz;
+      }
+      state.camX += (state.x - state.camX) * Math.min(1, dt * 3.2);
+      state.camZ += (state.z - state.camZ) * Math.min(1, dt * 3.2);
+    }
+
+    function worldToScreen(x, z) {
+      const scale = Math.min(innerWidth, innerHeight) / 780;
+      return {
+        x: innerWidth * 0.5 + (x - state.camX) * scale,
+        y: innerHeight * 0.54 + (z - state.camZ) * scale,
+        scale
+      };
+    }
+
+    function draw() {
+      const w = innerWidth, h = innerHeight;
+      ctx.clearRect(0, 0, w, h);
+      const sky = ctx.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, "#8fb7c6");
+      sky.addColorStop(1, "#1b4654");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
+
+      const stepM = 28;
+      const origin = worldToScreen(0, 0);
+      const scale = origin.scale;
+      const minX = state.camX - (w / scale) * 0.6;
+      const maxX = state.camX + (w / scale) * 0.6;
+      const minZ = state.camZ - (h / scale) * 0.7;
+      const maxZ = state.camZ + (h / scale) * 0.7;
+      for (let z = Math.floor(minZ / stepM) * stepM; z < maxZ; z += stepM) {
+        for (let x = Math.floor(minX / stepM) * stepM; x < maxX; x += stepM) {
+          const d = depth(x + stepM * 0.5, z + stepM * 0.5);
+          const wave = waveAt(x, z, state.t);
+          const p = worldToScreen(x, z);
+          const s = stepM * scale + 1;
+          if (d <= 0.05) {
+            const land = elev(x, z);
+            const shade = Math.max(0, Math.min(1, (land - 74.6) / 14));
+            ctx.fillStyle = `rgb(${196 - shade * 40}, ${176 - shade * 30}, ${122 - shade * 20})`;
+          } else {
+            const deep = Math.min(1, d / 8);
+            const lift = wave.h * 40;
+            ctx.fillStyle = `rgb(${28 + lift}, ${92 + deep * 20 + lift}, ${118 + deep * 30})`;
+          }
+          ctx.fillRect(p.x, p.y, s, s);
+          if (d > 0.2 && wave.face > 0.72) {
+            ctx.fillStyle = "rgba(236, 248, 250, 0.28)";
+            ctx.fillRect(p.x, p.y, s, s * 0.35);
+          }
+        }
+      }
+
+      const a = worldToScreen(PLAY.x0, PLAY.z0);
+      const b = worldToScreen(PLAY.x1, PLAY.z1);
+      ctx.strokeStyle = "rgba(255, 214, 140, 0.9)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+      ctx.setLineDash([]);
+      ctx.fillStyle = "rgba(255, 214, 140, 0.9)";
+      ctx.font = "12px sans-serif";
+      ctx.fillText("Playable Outlet section", a.x + 8, a.y - 8);
+
+      const board = worldToScreen(state.x, state.z);
+      ctx.save();
+      ctx.translate(board.x, board.y);
+      ctx.rotate(state.heading * Math.PI / 180);
+      ctx.fillStyle = state.mode === "ride" ? "#f4f7f2" : "#e7efe8";
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 7, 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#1d3b44";
+      ctx.fillRect(-2, 10, 4, 6);
+      if (state.fin) {
+        ctx.fillStyle = "#3ec6c0";
+        ctx.fillRect(-7, 8, 4, 7);
+        ctx.fillRect(3, 8, 4, 7);
+      }
+      ctx.fillStyle = "#c98462";
+      ctx.beginPath();
+      ctx.arc(0, -4, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function hud() {
+      const sea = seaNow();
+      document.getElementById("mode").textContent = state.mode;
+      document.getElementById("speed").textContent = (state.speed * 3.6).toFixed(1) + " km/h";
+      document.getElementById("wave").textContent = sea.hs.toFixed(2) + " m · " + sea.tp.toFixed(1) + " s · " + Math.round(sea.from) + "°";
+      document.getElementById("wind").textContent = SNAP.now.wind.toFixed(0) + " km/h from " + Math.round(SNAP.now.windFrom) + "°";
+      document.getElementById("temps").textContent = SNAP.water.toFixed(1) + "°C / " + SNAP.now.air.toFixed(1) + "°C";
+      document.getElementById("score").textContent = String(Math.round(state.score));
+      document.getElementById("efin").textContent = state.fin ? "twin T200 estimate" : "off";
+      document.getElementById("feed").textContent = state.sea === "live"
+        ? "Embedded live snapshot " + SNAP.now.time + " from " + SNAP.fetchedAt + ". This hour is small lake chop."
+        : "Playable demo swell for the Outlet section. Live snapshot remains available.";
+    }
+
+    let last = performance.now();
+    function frame(now) {
+      const dt = Math.min(0.033, (now - last) / 1000);
+      last = now;
+      step(dt);
+      draw();
+      hud();
+      requestAnimationFrame(frame);
+    }
+
+    addEventListener("keydown", (e) => {
+      const k = e.key.toLowerCase();
+      if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k) || k === " ") e.preventDefault();
+      keys.add(k === " " ? " " : k);
+      if (k === "shift") keys.add("shift");
+    });
+    addEventListener("keyup", (e) => {
+      const k = e.key.toLowerCase();
+      keys.delete(k === " " ? " " : k);
+      if (k === "shift") keys.delete("shift");
+    });
+    document.getElementById("seaDemo").onclick = () => {
+      state.sea = "demo";
+      document.getElementById("seaDemo").classList.add("active");
+      document.getElementById("seaLive").classList.remove("active");
+    };
+    document.getElementById("seaLive").onclick = () => {
+      state.sea = "live";
+      document.getElementById("seaLive").classList.add("active");
+      document.getElementById("seaDemo").classList.remove("active");
+    };
+    document.getElementById("toggleFin").onclick = () => { state.fin = !state.fin; };
+    for (const btn of document.querySelectorAll("[data-hold]")) {
+      const key = btn.getAttribute("data-hold");
+      const down = (e) => { e.preventDefault(); keys.add(key); };
+      const up = () => keys.delete(key);
+      btn.addEventListener("pointerdown", down);
+      btn.addEventListener("pointerup", up);
+      btn.addEventListener("pointerleave", up);
+    }
+
+    window.__sandbanksDemo = {
+      snapshot: () => ({ ...state, depth: depth(state.x, state.z), playable: inPlay(state.x, state.z) }),
+      hold: (list) => { keys.clear(); for (const k of list) keys.add(k); },
+      setSea: (id) => { state.sea = id; },
+      setFin: (on) => { state.fin = !!on; }
+    };
+
+    requestAnimationFrame(frame);
+  })();
+  </script>
+</body>
+</html>

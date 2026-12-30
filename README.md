@@ -23,6 +23,8 @@ The Pages workflow builds and deploys on every push to `main`. Live Open-Meteo, 
 
 Expected public URL after Pages is enabled: `https://procellulaire.github.io/acquametaverse-breakline/`
 
+Self-contained HTML5 demo, Sandbanks Outlet section only: open `public/sandbanks-demo.html` in a browser. No server is required. Other spots stay locked in that file.
+
 Development:
 
 ```bash
