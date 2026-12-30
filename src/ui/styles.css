@@ -70,6 +70,7 @@ canvas { display: block; }
 }
 
 h2 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); font-weight: 600; }
+a { color: var(--lake); }
 
 .spot, .preset, .mode, button.tiny {
   width: 100%;

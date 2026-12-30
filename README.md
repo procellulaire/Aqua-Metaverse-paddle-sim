@@ -21,9 +21,9 @@ npm run build:pages
 
 The Pages workflow builds and deploys on every push to `main`. Live Open-Meteo, NOAA, and USGS requests run in the browser. The NTWC tsunami feed has no CORS headers, so Pages uses `public/data/hazards.json`, refreshed by the scheduled cache workflow. If a live request fails, the app falls back to `public/data/conditions-<spot>.json`.
 
-Expected public URL after Pages is enabled: `https://procellulaire.github.io/acquametaverse-breakline/`
+Live site: `https://procellulaire.github.io/acquametaverse-breakline/`
 
-Self-contained HTML5 demo, Sandbanks Outlet section only: open `public/sandbanks-demo.html` in a browser. No server is required. Other spots stay locked in that file.
+The full simulator is the Pages root. The self-contained Sandbanks HTML5 demo stays at `https://procellulaire.github.io/acquametaverse-breakline/sandbanks-demo.html`. That demo is the Outlet section only; other spots stay locked in that file.
 
 Development:
 

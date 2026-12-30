@@ -29,6 +29,7 @@ import { compareLayouts, type LayoutTrial } from "./sim/compare";
 import { createRider, stepRider, type InputState, type RiderState } from "./sim/rider";
 import { SPOTS, spotById, type Spot } from "./spots";
 import { buildTerrain, findLineup, loadBathy, type TerrainModel } from "./terrain/bathymetry";
+import { assetUrl } from "./assetUrl";
 
 type Drive = "live" | "lakeClassic" | "oceanXL" | "tsunami" | "rogue";
 
@@ -54,6 +55,7 @@ app.innerHTML = `
       <h2>Drive</h2>
       <div id="drives"></div>
       <p class="muted" id="spotNotes"></p>
+      <p class="muted"><a id="demoLink" href="${assetUrl("sandbanks-demo.html")}">Sandbanks HTML5 demo</a></p>
     </div>
     <div class="panel right">
       <h2>Conditions</h2>
