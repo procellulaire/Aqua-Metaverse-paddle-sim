@@ -13,6 +13,16 @@ npm start
 
 The production server listens on `0.0.0.0:$PORT` (default `4173`) and serves the built app plus `/api/conditions`.
 
+GitHub Pages build, served from `/acquametaverse-breakline/`:
+
+```bash
+npm run build:pages
+```
+
+The Pages workflow builds and deploys on every push to `main`. Live Open-Meteo, NOAA, and USGS requests run in the browser. The NTWC tsunami feed has no CORS headers, so Pages uses `public/data/hazards.json`, refreshed by the scheduled cache workflow. If a live request fails, the app falls back to `public/data/conditions-<spot>.json`.
+
+Expected public URL after Pages is enabled: `https://procellulaire.github.io/acquametaverse-breakline/`
+
 Development:
 
 ```bash
@@ -62,12 +72,12 @@ The lake SUP can carry 1, 2, 3, or 4 powered fins. The recommended default is a 
 
 ## Data sources
 
-Primary scrubber feeds, proxied and cached for eight minutes:
+Primary scrubber feeds. The local server proxies and caches them for eight minutes. The GitHub Pages build fetches the CORS-enabled feeds directly in the browser:
 
 - Open-Meteo Marine: `https://marine-api.open-meteo.com/v1/marine` with `past_days=3` and `forecast_days=7`
 - Open-Meteo Weather: `https://api.open-meteo.com/v1/forecast`, with `https://historical-forecast-api.open-meteo.com/v1/forecast` as the fallback when the forecast endpoint is rate-limited
 
-Lake water temperature: Open-Meteo SST is often empty on Lake Ontario, so the proxy tries NOAA CO-OPS stations 9052000, 9052030, and 9052058, then falls back to 5.5 °C.
+Lake water temperature: Open-Meteo SST is often empty on Lake Ontario, so the app tries NOAA CO-OPS stations 9052058, 9052000, and 9052030, then falls back to 5.5 °C.
 
 Hazard strip:
 

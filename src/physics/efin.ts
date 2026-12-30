@@ -1,3 +1,4 @@
+import { assetUrl } from "../assetUrl";
 import { G, clamp } from "./constants";
 import type { BoardHydro, BoardShape } from "./board";
 
@@ -348,7 +349,7 @@ export function applyProduct(cfg: EfinConfig, file: EfinPresetFile, productId: P
 
 export async function loadEfinPresets(): Promise<EfinPresetFile> {
   try {
-    const res = await fetch("/data/efin-presets.json");
+    const res = await fetch(assetUrl("data/efin-presets.json"));
     if (!res.ok) throw new Error(String(res.status));
     const file = (await res.json()) as EfinPresetFile;
     return { ...FALLBACK_PRESETS, ...file, products: { ...FALLBACK_PRESETS.products, ...file.products } };

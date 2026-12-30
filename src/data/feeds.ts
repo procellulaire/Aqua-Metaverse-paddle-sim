@@ -1,3 +1,4 @@
+import { assetUrl } from "../assetUrl";
 import type { Spot } from "../spots";
 
 export type HourlyConditions = {
@@ -80,10 +81,143 @@ function arr(src: unknown): Array<number | null> {
   return src.map((v) => num(v));
 }
 
+async function fetchJson(url: string): Promise<any> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${res.status} ${url}`);
+  return res.json();
+}
+
+async function lakeWaterTemp(): Promise<number> {
+  const stations = ["9052058", "9052000", "9052030"];
+  for (const station of stations) {
+    try {
+      const data = await fetchJson(
+        `https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?date=latest&station=${station}&product=water_temperature&units=metric&time_zone=gmt&format=json`,
+      );
+      const v = Number(data?.data?.[0]?.v);
+      if (Number.isFinite(v)) return v;
+    } catch {
+      /* try the next Lake Ontario station */
+    }
+  }
+  return 5.5;
+}
+
+async function loadCachedHazards(): Promise<HazardSummary | null> {
+  try {
+    const cached = await fetchJson(assetUrl("data/hazards.json"));
+    if (cached?.tsunami || cached?.quakes) return cached as HazardSummary;
+  } catch {
+    /* no cached hazard file */
+  }
+  return null;
+}
+
+async function loadHazards(): Promise<HazardSummary> {
+  const cached = await loadCachedHazards();
+  const out: HazardSummary = {
+    tsunami: cached?.tsunami ?? "Tsunami feed unavailable in this browser; using the last cached summary when present.",
+    quakes: cached?.quakes ?? "Earthquake feed unavailable",
+    fetchedAt: cached?.fetchedAt ?? null,
+  };
+  try {
+    const geo = await fetchJson("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.geojson");
+    const feats = geo.features ?? [];
+    const big = feats.filter((f: { properties?: { mag?: number } }) => (f.properties?.mag ?? 0) >= 6);
+    out.quakes = `${feats.length} M4.5+ events this week; ${big.length} M6+`;
+    out.fetchedAt = new Date().toISOString();
+  } catch (e) {
+    if (!cached) out.quakes = `USGS feed error: ${String(e)}`;
+  }
+  return out;
+}
+
+async function fetchDirectConditions(spot: Spot): Promise<ConditionsBundle> {
+  const marineUrl =
+    `https://marine-api.open-meteo.com/v1/marine?latitude=${spot.marineLat}&longitude=${spot.marineLng}` +
+    `&hourly=wave_height,wave_direction,wave_period,wave_peak_period,wind_wave_height,wind_wave_direction,wind_wave_period,swell_wave_height,swell_wave_direction,swell_wave_period,secondary_swell_wave_height,secondary_swell_wave_period,secondary_swell_wave_direction,sea_surface_temperature` +
+    `&timezone=${encodeURIComponent(spot.timezone)}&past_days=3&forecast_days=7&cell_selection=sea`;
+  const weatherQuery =
+    `latitude=${spot.lat}&longitude=${spot.lng}` +
+    `&hourly=temperature_2m,apparent_temperature,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,precipitation,weather_code,surface_pressure` +
+    `&wind_speed_unit=kmh&timezone=${encodeURIComponent(spot.timezone)}&past_days=3&forecast_days=7`;
+  const notes: string[] = [];
+  let marine: any;
+  let weather: any;
+  try {
+    marine = await fetchJson(marineUrl);
+  } catch (e) {
+    notes.push(`Marine API failed: ${String(e)}`);
+    marine = { hourly: { time: [] } };
+  }
+  try {
+    weather = await fetchJson(`https://api.open-meteo.com/v1/forecast?${weatherQuery}`);
+  } catch {
+    notes.push("Live forecast weather was rate-limited; using the Open-Meteo historical-forecast fallback for the same hours.");
+    try {
+      weather = await fetchJson(`https://historical-forecast-api.open-meteo.com/v1/forecast?${weatherQuery}`);
+    } catch (e2) {
+      notes.push(`Weather fallback failed: ${String(e2)}`);
+      weather = { hourly: { time: [] } };
+    }
+  }
+
+  let lakeWaterTempC: number | null = null;
+  if (spot.track === "lake") {
+    lakeWaterTempC = await lakeWaterTemp();
+    notes.push("Lake SST from Open-Meteo is often empty; water temperature falls back to NOAA CO-OPS when available.");
+  }
+  notes.push("Open-Meteo marine heights are model significant wave height, not breaking face height.");
+  notes.push("Live conditions are fetched in the browser. The NTWC tsunami line uses the cached summary because that feed has no CORS headers.");
+
+  return {
+    spotId: spot.id,
+    fetchedAt: new Date().toISOString(),
+    source: "Open-Meteo marine + weather, fetched client-side",
+    timezone: spot.timezone,
+    hourly: parseMarineWeather(marine, weather),
+    lakeWaterTempC,
+    hazards: await loadHazards(),
+    notes,
+  };
+}
+
+async function fetchCachedConditions(spot: Spot): Promise<ConditionsBundle | null> {
+  try {
+    const cached = await fetchJson(assetUrl(`data/conditions-${spot.id}.json`));
+    if (cached?.hourly?.time?.length) return cached as ConditionsBundle;
+  } catch {
+    /* no cached snapshot */
+  }
+  return null;
+}
+
+function pagesBuild(): boolean {
+  const base = typeof import.meta !== "undefined" && import.meta.env?.BASE_URL ? import.meta.env.BASE_URL : "/";
+  return base !== "/";
+}
+
 export async function fetchConditions(spot: Spot): Promise<ConditionsBundle> {
-  const res = await fetch(`/api/conditions?spot=${encodeURIComponent(spot.id)}`);
-  if (!res.ok) throw new Error(`conditions ${res.status}`);
-  return (await res.json()) as ConditionsBundle;
+  if (!pagesBuild()) {
+    try {
+      const res = await fetch(`/api/conditions?spot=${encodeURIComponent(spot.id)}`);
+      if (res.ok) return (await res.json()) as ConditionsBundle;
+    } catch {
+      /* local proxy is optional */
+    }
+  }
+  try {
+    const live = await fetchDirectConditions(spot);
+    if (live.hourly.time.length) return live;
+    throw new Error("empty hourly series");
+  } catch (e) {
+    const cached = await fetchCachedConditions(spot);
+    if (cached) {
+      cached.notes = [...(cached.notes ?? []), `Live feeds failed (${String(e)}); using the last cached snapshot.`];
+      return cached;
+    }
+    throw e;
+  }
 }
 
 export function nearestIndex(times: string[], timeZone = "America/Toronto", when = new Date()): number {

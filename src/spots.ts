@@ -35,7 +35,7 @@ export const SPOTS: Spot[] = [
     idealWindFromDeg: 20,
     notes:
       "Outlet / Sandbanks beaches face west-southwest. Rideable surf is fetch-limited wind swell, usually from the southwest.",
-    bathyUrl: "/data/bathy-sandbanks.json",
+    bathyUrl: "data/bathy-sandbanks.json",
   },
   {
     id: "presquile",
@@ -53,7 +53,7 @@ export const SPOTS: Spot[] = [
     idealWindFromDeg: 10,
     notes:
       "South and southwest beaches. A shallow nearshore shelf; south-southwest wind swell lines up better here than at Sandbanks.",
-    bathyUrl: "/data/bathy-presquile.json",
+    bathyUrl: "data/bathy-presquile.json",
   },
   {
     id: "nazare",
@@ -71,7 +71,7 @@ export const SPOTS: Spot[] = [
     idealWindFromDeg: 90,
     notes:
       "Canyon-focused northwest groundswell. Model heights are offshore significant wave height, not the face height on the peak.",
-    bathyUrl: "/data/bathy-nazare.json",
+    bathyUrl: "data/bathy-nazare.json",
   },
   {
     id: "mavericks",
@@ -88,7 +88,7 @@ export const SPOTS: Spot[] = [
     idealSwellFromDeg: 280,
     idealWindFromDeg: 70,
     notes: "West-northwest groundswell over a rocky reef. Long period and tide both matter.",
-    bathyUrl: "/data/bathy-mavericks.json",
+    bathyUrl: "data/bathy-mavericks.json",
   },
   {
     id: "waimea",
@@ -105,7 +105,7 @@ export const SPOTS: Spot[] = [
     idealSwellFromDeg: 320,
     idealWindFromDeg: 140,
     notes: "North-northwest winter groundswell. Bay focuses long-period swell onto the beach.",
-    bathyUrl: "/data/bathy-waimea.json",
+    bathyUrl: "data/bathy-waimea.json",
   },
   {
     id: "jaws",
@@ -122,7 +122,7 @@ export const SPOTS: Spot[] = [
     idealSwellFromDeg: 330,
     idealWindFromDeg: 160,
     notes: "North Pacific groundswell on a deep reef. Outer reef breaks well beyond the beach.",
-    bathyUrl: "/data/bathy-jaws.json",
+    bathyUrl: "data/bathy-jaws.json",
   },
 ];
 

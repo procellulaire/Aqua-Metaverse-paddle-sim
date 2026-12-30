@@ -1,3 +1,4 @@
+import { assetUrl } from "../assetUrl";
 import { clamp, lerp } from "../physics/constants";
 import type { DepthField } from "../physics/waves";
 import type { Spot } from "../spots";
@@ -83,7 +84,7 @@ export function proceduralGrid(spot: Spot): BathyGrid {
 
 export async function loadBathy(spot: Spot): Promise<BathyGrid> {
   try {
-    const res = await fetch(spot.bathyUrl);
+    const res = await fetch(assetUrl(spot.bathyUrl));
     if (!res.ok) throw new Error(String(res.status));
     return (await res.json()) as BathyGrid;
   } catch {
