@@ -27,5 +27,5 @@ test("coach hints name touch buttons when the phone overlay is active", () => {
   const rider = createRider(0, 20, 45);
   const surf = { height: 0.2, dx: 0.04, dz: 0.01, vx: 0, vy: 0, vz: 0, foam: 0.1, depth: 3 };
   assert.match(coachHint(rider, surf, true, true), /Paddle|Pop up/);
-  assert.match(coachHint(rider, surf, true, false), /W|Space/);
+  assert.match(coachHint(rider, surf, true, false), /W|Space|click/);
 });

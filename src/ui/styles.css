@@ -179,6 +179,8 @@ button.tiny {
   padding: 6px 10px;
   font-size: 12px;
   max-width: 560px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .controls-panel {
   position: absolute;
@@ -469,10 +471,11 @@ select, input[type="number"] {
   .ride-status {
     position: relative;
     z-index: 5;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: unset;
   }
+  .dock-actions { flex-wrap: wrap; }
   .hud.options-open .play-dock,
   .hud.options-open .touch-pad { visibility: hidden; }
   .hud.options-open .controls-panel { left: calc(8px + var(--safe-left)); }

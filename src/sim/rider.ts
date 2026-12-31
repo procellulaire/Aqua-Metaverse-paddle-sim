@@ -39,6 +39,7 @@ export type InputState = {
   duck?: boolean;
   cutback?: boolean;
   assist?: boolean;
+  strokePulse?: number;
 };
 
 export type DriveAssist = {
@@ -84,10 +85,12 @@ export function coachHint(rider: RiderState, surf: SurfaceSample, assist: boolea
   if (surf.foam > 0.45) return touch ? "Hold Duck to pass under the whitewater." : "Hold Ctrl to duck dive under the whitewater.";
   const slope = Math.hypot(surf.dx, surf.dz);
   if (slope > 0.025) {
-    return touch ? "Wave is lifting. Hold Paddle, then tap Pop up." : "Wave is lifting. Hold W to paddle, then Space to pop up.";
+    return touch
+      ? "Wave is lifting. Tap Paddle, then Pop up."
+      : "Wave is lifting. Space, click, or W to paddle, then pop up.";
   }
-  if (touch) return assist ? "Hold Paddle to paddle out. Drag the water to look. View changes the camera." : "Paddle, then tap Pop up when the face stands up.";
-  return assist ? "Hold W to paddle out. Mouse looks around. V changes the view." : "Paddle with W. Pop up with Space when the face stands up.";
+  if (touch) return assist ? "Tap Paddle to stroke. Drag the water to look." : "Tap Paddle to stroke, then Pop up when the face stands up.";
+  return assist ? "Space or click to paddle. Mouse looks around. V changes the view." : "Paddle with Space, click, or W. Pop up when the face stands up.";
 }
 
 export function stepRider(
@@ -136,11 +139,12 @@ export function stepRider(
     if (assist && slope > 0.02) {
       next.heading = nudgeHeading(next.heading, -surf.dx, -surf.dz, 0.045);
     }
-    const paddle = input.paddle ? hydro.paddleSpeed * (input.duck ? 0.7 : assist ? 2.15 : 1.7) : 0.35;
+    const pulse = input.strokePulse ?? (input.paddle ? 1 : 0);
+    const paddle = pulse > 0 ? hydro.paddleSpeed * pulse * (input.duck ? 0.7 : assist ? 2.15 : 1.7) : 0.28;
     const thrustAccel = assistDrive.thrustN / Math.max(40, assistDrive.massKg);
     const drag = hydro.drag * next.speed * next.speed;
     next.speed += (thrustAccel - drag * 0.35) * dt;
-    next.speed = lerp(next.speed, Math.max(paddle, next.speed), 0.12);
+    next.speed = lerp(next.speed, Math.max(paddle, next.speed), pulse > 0.4 ? 0.18 : 0.08);
     next.speed = clamp(next.speed, 0.2, 9);
     const h = headingVector(next.heading);
     next.x += h.x * next.speed * dt + surf.vx * 0.25 * dt;
@@ -153,11 +157,12 @@ export function stepRider(
     const faceNeed = assist ? 0.016 : 0.03;
     const alignNeed = assist ? -0.2 : 0.02;
     const driveCatch = input.throttle > 0.2 && speedReady && slope > 0.02;
-    const paddleCatch = input.paddle && align > alignNeed && speedReady && surf.height > 0.01 && slope > faceNeed;
+    const stroking = input.paddle || (input.strokePulse ?? 0) > 0.2;
+    const paddleCatch = stroking && align > alignNeed && speedReady && surf.height > 0.01 && slope > faceNeed;
     const popup = input.takeoff && slope > (assist ? 0.012 : 0.02) && (assist || speedReady);
     const autoCatch = assist && paddleCatch && align > 0.15 && next.speed >= need * 0.85;
     const canCatch = popup || driveCatch || paddleCatch || autoCatch;
-    next.move = input.duck ? "duck dive" : input.paddle ? "paddle" : "idle";
+    next.move = input.duck ? "duck dive" : stroking ? "paddle" : "idle";
     if (canCatch && hydro.catchEase > 0.28) {
       next.mode = "ride";
       next.move = "pop-up";

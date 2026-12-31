@@ -4,10 +4,13 @@ import type { EfinConfig } from "../physics/efin";
 import type { WaveComponent } from "../physics/spectrum";
 import type { TerrainModel } from "../terrain/bathymetry";
 import type { Spot } from "../spots";
-import { buildBoardMesh, buildSurfer } from "./boardMesh";
+import { buildBoardMesh } from "./boardMesh";
+import { CreatureAvatar, type CreaturePose } from "./creature";
+import { BreakWave, findBreak, SplashFx, type BreakSample } from "./fx";
 import { buildScenery, lookFor } from "./scenery";
 import { skyFragment, skyVertex, waterFragment, waterVertex } from "./shaders";
 import type { AvatarId } from "./avatarMesh";
+import type { DepthField, WaveField } from "../physics/waves";
 
 export type CameraMode = "follow" | "overhead" | "fp" | "orbit" | "chase";
 
@@ -18,7 +21,10 @@ export class SurfScene {
   water!: THREE.Mesh;
   terrainMesh!: THREE.Mesh;
   board = new THREE.Group();
-  surfer = buildSurfer();
+  creature = new CreatureAvatar();
+  surfer = this.creature.group;
+  splash = new SplashFx();
+  breakWave = new BreakWave();
   skyMat: THREE.ShaderMaterial;
   waterMat: THREE.ShaderMaterial;
   wind: THREE.Points;
@@ -35,6 +41,7 @@ export class SurfScene {
   private lastY = 0;
   private scenery: THREE.Group | null = null;
   private avatarId: AvatarId = "lakeWinter";
+  lastBreak: BreakSample | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -112,8 +119,19 @@ export class SurfScene {
     this.ice.position.y = 0.05;
     this.scene.add(this.ice);
 
+    this.scene.add(this.splash.group, this.breakWave.group);
     this.bindPointer(canvas);
     window.addEventListener("resize", () => this.resize());
+  }
+
+  async loadCreature(url: string): Promise<boolean> {
+    const ok = await this.creature.load(url);
+    this.surfer = this.creature.group;
+    if (this.board && !this.board.children.includes(this.surfer)) {
+      this.board.add(this.surfer);
+      this.surfer.position.set(0, 0.02, 0.04);
+    }
+    return ok;
   }
 
   private bindPointer(canvas: HTMLCanvasElement): void {
@@ -169,7 +187,8 @@ export class SurfScene {
 
   setAvatar(id: AvatarId): void {
     this.avatarId = id;
-    this.surfer = buildSurfer(id);
+    if (!this.creature.loaded) this.creature.useFallback(id);
+    this.surfer = this.creature.group;
   }
 
   setBoard(shape: BoardShape, efin?: EfinConfig | null): void {
@@ -179,7 +198,7 @@ export class SurfScene {
     if (nextAvatar !== this.avatarId || !this.surfer) this.setAvatar(nextAvatar);
     this.board = buildBoardMesh(shape, efin);
     this.board.add(this.surfer);
-    this.surfer.position.set(0, 0.08, -0.1);
+    this.surfer.position.set(0, 0.02, 0.04);
     this.scene.add(this.board);
   }
 
@@ -197,7 +216,7 @@ export class SurfScene {
     this.setAvatar(this.avatarId);
     this.board.remove(previous);
     this.board.add(this.surfer);
-    this.surfer.position.set(0, 0.08, -0.1);
+    this.surfer.position.set(0, 0.02, 0.04);
     const res = terrain.resolution;
     const geo = new THREE.PlaneGeometry(terrain.sizeM, terrain.sizeM, res - 1, res - 1);
     geo.rotateX(-Math.PI / 2);
@@ -293,22 +312,44 @@ export class SurfScene {
 
   setRideLook(mode: "paddle" | "ride" | "wipeout", wipeTimer: number): void {
     this.wipe = mode === "wipeout" ? Math.max(0.15, wipeTimer) : 0;
+    this.surfer.scale.set(1, 1, 1);
+    this.surfer.rotation.set(0, 0, 0);
     if (mode === "wipeout") {
-      const tumble = 1.2 - Math.min(1.2, wipeTimer);
-      this.surfer.rotation.set(0.9 + tumble * 0.4, 0.2, 1.15);
-      this.surfer.position.set(0.18, 0.02, 0.04);
-      this.surfer.scale.set(1, 0.86, 1);
+      this.surfer.position.set(0.12, 0.02, 0.02);
       return;
     }
     if (mode === "ride") {
-      this.surfer.rotation.set(-0.12, 0, 0);
-      this.surfer.position.set(0, 0.14, -0.08);
-      this.surfer.scale.set(1, 1.1, 1);
+      this.surfer.position.set(0, 0.02, -0.06);
       return;
     }
-    this.surfer.rotation.set(0.28, 0, 0);
-    this.surfer.position.set(0, 0.03, 0.1);
-    this.surfer.scale.set(1, 0.9, 1);
+    this.surfer.position.set(0, 0.02, 0.02);
+  }
+
+  updateCreature(dt: number, pose: CreaturePose): void {
+    this.creature.update(dt, pose);
+  }
+
+  burstSplash(side: number): void {
+    const origin = new THREE.Vector3(side * 0.42, 0.04, 0.55);
+    this.board.localToWorld(origin);
+    this.splash.burst(origin.x, origin.y, origin.z);
+  }
+
+  updateFx(
+    dt: number,
+    waves: WaveField,
+    depth: DepthField,
+    riderX: number,
+    riderZ: number,
+    time: number,
+    fromDeg: number,
+  ): BreakSample {
+    this.splash.update(dt);
+    const brk = findBreak(waves, depth, riderX, riderZ, time, fromDeg);
+    this.breakWave.group.lookAt(riderX, brk.y, riderZ);
+    this.breakWave.update(brk, time);
+    this.lastBreak = brk;
+    return brk;
   }
 
   frameSpot(target: THREE.Vector3, beachFacingDeg: number): void {
