@@ -140,7 +140,7 @@ button.tiny {
 .dashboard {
   pointer-events: auto;
   display: grid;
-  grid-template-columns: 1fr 1fr 1.15fr;
+  grid-template-columns: 1fr 1fr;
   gap: 8px;
   width: 100%;
   padding: 10px;
@@ -153,7 +153,23 @@ button.tiny {
   background: #071416;
 }
 #spotMap, #waveRadar { aspect-ratio: 160 / 120; }
-#windFlag { aspect-ratio: 200 / 84; }
+.wind-flag {
+  position: absolute;
+  top: calc(112px + var(--safe-top));
+  right: calc(16px + var(--safe-right));
+  z-index: 5;
+  width: 148px;
+  pointer-events: none;
+  background: transparent;
+}
+#windFlag {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 148 / 112;
+  background: transparent;
+}
+.hud.options-open .wind-flag { right: calc(348px + var(--safe-right)); }
 .dash-chip, .move-callout { display: none; }
 .ride-status {
   pointer-events: none;
@@ -388,14 +404,19 @@ select, input[type="number"] {
   .hud.options-open .controls-panel { left: calc(8px + var(--safe-left)); }
   .hud.options-open .left { max-height: min(34vh, 280px); }
   .hud.options-open .right { bottom: calc(64px + var(--safe-bottom)); max-height: min(34vh, 280px); }
+  .wind-flag {
+    top: calc(156px + var(--safe-top));
+    right: calc(8px + var(--safe-right));
+    width: 118px;
+  }
+  .hud.options-open .wind-flag { display: none; }
   .dashboard {
     display: none;
     grid-template-columns: 1fr 1fr;
-    max-height: min(34vh, calc(100dvh - 448px));
+    max-height: min(32vh, calc(100dvh - 448px));
     overflow: auto;
   }
   .hud.dash-open .dashboard { display: grid; }
-  .wind-card { grid-column: 1 / -1; }
   .dash-chip {
     display: block;
     pointer-events: none;
@@ -465,11 +486,16 @@ select, input[type="number"] {
   .touch-pad button { min-height: 44px; }
   .left { top: calc(72px + var(--safe-top)); max-height: 42vh; }
   .right { bottom: calc(120px + var(--safe-bottom)); max-height: 42vh; }
+  .wind-flag {
+    top: calc(96px + var(--safe-top));
+    width: 108px;
+  }
 }
 
 @media (min-width: 981px) {
   .hud.touch-ui .touch-pad { display: flex; }
   .hud.touch-ui .play-dock { bottom: calc(168px + var(--safe-bottom)); }
+  .hud.touch-ui .wind-flag { top: calc(112px + var(--safe-top)); }
   .move-callout {
     display: inline-block;
     pointer-events: none;

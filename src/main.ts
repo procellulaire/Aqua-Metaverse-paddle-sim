@@ -109,7 +109,7 @@ app.innerHTML = `
         <button class="hud-chip" id="lineupBtn" type="button" hidden>Lineup</button>
       </div>
       <div class="move-callout" id="moveCallout">idle</div>
-      <div class="dash-chip" id="dashChip">Map, radar, and wind</div>
+      <div class="dash-chip" id="dashChip">Map and radar</div>
       <div class="panel dashboard" id="dashboard">
         <div class="dash-card">
           <h2>Spot map</h2>
@@ -119,12 +119,11 @@ app.innerHTML = `
           <h2>Wave radar</h2>
           <canvas id="waveRadar" width="160" height="120"></canvas>
         </div>
-        <div class="dash-card wind-card">
-          <h2>Wind</h2>
-          <canvas id="windFlag" width="200" height="84"></canvas>
-        </div>
       </div>
       <div class="ride-status" id="rideStatus">Paddle out</div>
+    </div>
+    <div class="wind-flag" id="windHud" aria-hidden="true">
+      <canvas id="windFlag" width="148" height="112"></canvas>
     </div>
     <div class="touch-pad" id="touchPad" hidden>
       <div class="touch-cluster touch-left">
@@ -907,8 +906,8 @@ function tick(now: number): void {
         next != null
           ? `Next crest ${next.toFixed(1)} s · ${windKmh != null ? `${windKmh.toFixed(0)} km/h wind` : "wind —"}`
           : windKmh != null
-            ? `Wind ${windKmh.toFixed(0)} km/h · open Map for radar`
-            : "Open Map for radar and wind";
+            ? `Open Map for radar`
+            : "Open Map for radar";
       $("efinhud").hidden = !efin.enabled;
     }
   }
