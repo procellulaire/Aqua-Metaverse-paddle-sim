@@ -539,6 +539,13 @@ function activePeriod(): number {
   return currentSample()?.tp ?? (spot.track === "lake" ? 4 : 12);
 }
 
+function activeFromDeg(sample: HourSample | null): number {
+  if (drive === "lakeClassic") return 225;
+  if (drive === "oceanXL") return 310;
+  if (drive === "historical" && historical) return historical.fromDeg;
+  return sample?.fromDeg ?? spot.idealSwellFromDeg;
+}
+
 function renderEfinHud(): void {
   const depth = terrain ? terrain.sampleDepth(rider.x, rider.z) : 2.5;
   const period = activePeriod();
@@ -1051,7 +1058,7 @@ function tick(now: number): void {
       strokeActive: strokeSample.active && rider.mode === "paddle",
       side: strokeSample.side,
     });
-    const brk = scene.updateFx(dt, waves, terrain, rider.x, rider.z, simTime, sample?.fromDeg ?? spot.idealSwellFromDeg, rider.heading);
+    const brk = scene.updateFx(dt, waves, terrain, rider.x, rider.z, simTime, activeFromDeg(sample), rider.heading);
     audio?.setWaveBreak(brk.breaking, Math.max(brk.foam, brk.height));
     touch?.setContext({ foam: surf.foam, riding: rider.mode === "ride" });
     document.querySelector(".hud")?.classList.toggle("wipeout", rider.mode === "wipeout");

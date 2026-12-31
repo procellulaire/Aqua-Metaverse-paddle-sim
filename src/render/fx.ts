@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { fromDirToTravel } from "../physics/constants";
 import { sampleSurface, type DepthField, type WaveField } from "../physics/waves";
 
 function waterSprite(inner: string, mid: string): THREE.CanvasTexture {
@@ -171,35 +172,64 @@ export type BreakSample = {
   foam: number;
   height: number;
   breaking: boolean;
+  travelX: number;
+  travelZ: number;
 };
 
-function waveBodyGeometry(): THREE.ExtrudeGeometry {
-  const shape = new THREE.Shape();
-  shape.moveTo(-1.85, 0.02);
-  shape.quadraticCurveTo(-1.35, 1.7, -0.25, 2.65);
-  shape.quadraticCurveTo(0.55, 3.25, 1.35, 2.45);
-  shape.quadraticCurveTo(1.95, 1.55, 1.15, 0.72);
-  shape.quadraticCurveTo(0.45, 0.18, -0.15, 0.06);
-  shape.lineTo(-1.85, 0.02);
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: 4.6,
-    bevelEnabled: true,
-    bevelThickness: 0.08,
-    bevelSize: 0.08,
-    bevelSegments: 2,
-    curveSegments: 18,
-  });
-  geo.translate(0, 0, -2.3);
+const WAVE_PROFILE: Array<[number, number]> = [
+  [-4.1, 0.02],
+  [-3.15, 0.28],
+  [-2.2, 0.92],
+  [-1.28, 1.68],
+  [-0.42, 2.28],
+  [0.28, 2.72],
+  [0.92, 2.98],
+  [1.48, 2.86],
+  [1.92, 2.42],
+  [2.18, 1.78],
+  [2.12, 1.12],
+  [1.72, 0.62],
+  [1.12, 0.38],
+  [0.48, 0.28],
+  [-0.08, 0.16],
+];
+
+function waveBodyGeometry(): THREE.BufferGeometry {
+  const half = 5.6;
+  const rings = 24;
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (let r = 0; r <= rings; r++) {
+    const x = -half + (r / rings) * half * 2;
+    const edge = Math.abs(x) / half;
+    const taper = 1 - Math.pow(edge, 1.6) * 0.28;
+    const pitch = 1 - edge * 0.12;
+    for (const [z, y] of WAVE_PROFILE) {
+      positions.push(x, Math.max(0.02, y * taper), z * pitch);
+    }
+  }
+  const stride = WAVE_PROFILE.length;
+  for (let r = 0; r < rings; r++) {
+    for (let i = 0; i < stride - 1; i++) {
+      const a = r * stride + i;
+      const b = a + stride;
+      indices.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
   return geo;
 }
 
 function curlCurve(): THREE.CatmullRomCurve3 {
   return new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-2.4, 1.85, 0.15),
-    new THREE.Vector3(-1.2, 2.65, 0.55),
-    new THREE.Vector3(0.15, 3.15, 0.95),
-    new THREE.Vector3(1.35, 2.55, 0.55),
-    new THREE.Vector3(2.25, 1.55, 0.05),
+    new THREE.Vector3(-5.2, 1.92, 1.18),
+    new THREE.Vector3(-2.6, 2.72, 1.78),
+    new THREE.Vector3(0, 3.02, 2.12),
+    new THREE.Vector3(2.6, 2.72, 1.78),
+    new THREE.Vector3(5.2, 1.92, 1.18),
   ]);
 }
 
@@ -212,50 +242,43 @@ export class BreakWave {
   private face: THREE.Mesh;
   private foamSheet: THREE.Mesh;
   private spray: THREE.Points;
-  private crest: THREE.Mesh;
 
   constructor() {
     const water = new THREE.MeshStandardMaterial({
-      color: 0x6fd0de,
-      roughness: 0.18,
-      metalness: 0.04,
+      color: 0x3eb4c4,
+      roughness: 0.2,
+      metalness: 0.03,
       transparent: true,
-      opacity: 0.88,
-      emissive: 0x2a8ea0,
-      emissiveIntensity: 0.42,
+      opacity: 0.97,
+      emissive: 0x1a6d7c,
+      emissiveIntensity: 0.32,
       side: THREE.DoubleSide,
     });
     const foamMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.35,
-      emissive: 0xe8f7fb,
-      emissiveIntensity: 0.55,
+      color: 0xf7fdff,
+      roughness: 0.38,
+      emissive: 0xe7f6fa,
+      emissiveIntensity: 0.42,
     });
     this.face = new THREE.Mesh(waveBodyGeometry(), water);
-    this.face.position.z = -1.4;
-    this.lip = new THREE.Mesh(new THREE.TubeGeometry(curlCurve(), 48, 0.36, 10, false), foamMat);
-    this.lip.rotation.y = Math.PI / 2;
-    this.lip.position.z = -1.4;
-    this.crest = new THREE.Mesh(new THREE.SphereGeometry(0.62, 14, 10), foamMat);
-    this.crest.scale.set(3.5, 0.72, 1.15);
-    this.crest.position.set(0.05, 2.85, -0.85);
+    this.lip = new THREE.Mesh(new THREE.TubeGeometry(curlCurve(), 48, 0.38, 8, false), foamMat);
     this.foamSheet = new THREE.Mesh(
-      new THREE.SphereGeometry(1.15, 14, 10),
+      new THREE.SphereGeometry(1.05, 12, 8),
       new THREE.MeshBasicMaterial({
-        color: 0xf7feff,
+        color: 0xf4fcff,
         transparent: true,
-        opacity: 0.38,
+        opacity: 0.42,
         depthWrite: false,
       }),
     );
-    this.foamSheet.scale.set(1.35, 0.22, 2.4);
-    this.foamSheet.position.set(0.7, 0.1, -0.9);
+    this.foamSheet.scale.set(3.6, 0.18, 1.15);
+    this.foamSheet.position.set(0, 0.08, 1.72);
     const n = 160;
     const pos = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
-      pos[i * 3] = (Math.random() - 0.5) * 1.8;
-      pos[i * 3 + 1] = 0.4 + Math.random() * 2.2;
-      pos[i * 3 + 2] = (Math.random() - 0.5) * 4.6;
+      pos[i * 3] = (Math.random() - 0.5) * 8.6;
+      pos[i * 3 + 1] = 0.4 + Math.random() * 1.9;
+      pos[i * 3 + 2] = 0.55 + Math.random() * 1.5;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
@@ -264,7 +287,7 @@ export class BreakWave {
       new THREE.PointsMaterial({
         color: 0xeaf9ff,
         map: waterSprite("rgba(255, 255, 255, 0.95)", "rgba(170, 220, 235, 0.5)"),
-        size: 0.46,
+        size: 0.28,
         transparent: true,
         opacity: 0,
         depthWrite: false,
@@ -272,7 +295,7 @@ export class BreakWave {
         alphaTest: 0.04,
       }),
     );
-    this.group.add(this.face, this.lip, this.crest, this.foamSheet, this.spray);
+    this.group.add(this.face, this.lip, this.foamSheet, this.spray);
     this.group.visible = false;
     this.group.renderOrder = 5;
   }
@@ -282,21 +305,36 @@ export class BreakWave {
     this.breaking = sample.breaking;
     this.position.set(sample.x, sample.y, sample.z);
     this.group.position.copy(this.position);
-    const show = sample.breaking || sample.foam > 0.18;
+    const show = sample.breaking;
     this.group.visible = show;
-    const strength = Math.max(sample.foam, sample.breaking ? 0.8 : 0);
-    (this.spray.material as THREE.PointsMaterial).opacity = show ? 0.62 + strength * 0.3 : 0;
-    this.group.scale.setScalar(1.42 + strength * 0.28);
-    this.crest.position.y = 2.72 + Math.sin(time * 5.4) * 0.08;
-    this.lip.rotation.z = Math.sin(time * 1.5) * 0.04;
+    const strength = Math.max(sample.foam, sample.breaking ? 0.55 : 0);
+    (this.spray.material as THREE.PointsMaterial).opacity = show ? 0.85 + strength * 0.15 : 0;
+    (this.spray.material as THREE.PointsMaterial).size = 0.42;
+    (this.foamSheet.material as THREE.MeshBasicMaterial).opacity = show ? 0.62 + strength * 0.28 : 0;
+    this.group.scale.setScalar(1.42 + Math.min(0.28, Math.max(0, sample.height) * 0.18) + strength * 0.12);
+    this.lip.position.y = Math.sin(time * 2.2) * 0.04;
     const attr = this.spray.geometry.getAttribute("position") as THREE.BufferAttribute;
     for (let i = 0; i < attr.count; i++) {
-      let y = attr.getY(i) + 1.15 * (0.55 + strength);
-      if (y > 3.1) y = 0.25;
+      let y = attr.getY(i) + 0.85 * (0.45 + strength);
+      if (y > 2.2) y = 0.2;
       attr.setY(i, y);
     }
     attr.needsUpdate = true;
   }
+}
+
+function dominantTravel(waves: WaveField, fromDeg: number): { x: number; z: number } {
+  let best = waves.waves[0];
+  for (const wave of waves.waves) {
+    if (!best || wave.amp > best.amp) best = wave;
+  }
+  if (best) return { x: best.dirX, z: best.dirZ };
+  return fromDirToTravel(fromDeg);
+}
+
+function isBreaking(surf: { foam: number; height: number; dx: number; dz: number; depth: number }): boolean {
+  const slope = Math.hypot(surf.dx, surf.dz);
+  return surf.height > 0.35 && (surf.foam > 0.08 || (surf.foam > 0.04 && surf.height > 0.62 && slope > 0.14 && surf.depth < 2.7));
 }
 
 export function findBreak(
@@ -305,43 +343,58 @@ export function findBreak(
   riderX: number,
   riderZ: number,
   time: number,
-  _fromDeg: number,
+  fromDeg: number,
   heading = 0,
 ): BreakSample {
-  const nose = { x: Math.sin(heading), z: Math.cos(heading) };
-  const side = { x: Math.cos(heading), z: -Math.sin(heading) };
+  const travel = dominantTravel(waves, fromDeg);
+  const yaw = heading + 0.46;
+  const lookX = Math.sin(yaw);
+  const lookZ = -Math.cos(yaw);
+  const rightX = lookZ;
+  const rightZ = -lookX;
   let best: BreakSample = {
-    x: riderX + nose.x * 6.2 - side.x * 0.6,
-    y: 0.55,
-    z: riderZ + nose.z * 6.2 - side.z * 0.6,
-    foam: 0.45,
-    height: 0.45,
-    breaking: true,
+    x: riderX + travel.x * 40,
+    y: 0.08,
+    z: riderZ + travel.z * 40,
+    foam: 0,
+    height: 0,
+    breaking: false,
+    travelX: travel.x,
+    travelZ: travel.z,
   };
-  for (let dist = 5.4; dist <= 7.6; dist += 1.1) {
-    for (const lat of [-1.2, -0.4, 0.8]) {
-      const x = riderX + nose.x * dist + side.x * lat;
-      const z = riderZ + nose.z * dist + side.z * lat;
+  let bestScore = -1;
+  for (let z = riderZ - 56; z <= riderZ + 56; z += 2) {
+    for (let x = riderX - 56; x <= riderX + 56; x += 2) {
+      const dx = x - riderX;
+      const dz = z - riderZ;
+      const range = Math.hypot(dx, dz);
+      if (range < 10 || range > 56) continue;
       const surf = sampleSurface(waves, depth, x, z, time);
-      const score = surf.foam * 1.4 + Math.max(0, surf.height) * 0.35 + Math.hypot(surf.dx, surf.dz);
-      const bestScore = best.foam * 1.4 + Math.max(0, best.height) * 0.35;
+      if (!isBreaking(surf)) continue;
+      const slope = Math.hypot(surf.dx, surf.dz);
+      const forward = dx * lookX + dz * lookZ;
+      const lateral = dx * rightX + dz * rightZ;
+      const score =
+        surf.foam * 6.4 +
+        Math.max(0, surf.height) * 0.8 +
+        slope * 0.7 -
+        Math.abs(range - 22) * 0.05 +
+        Math.max(0, forward) * 0.04 -
+        Math.abs(lateral) * 0.03;
       if (score > bestScore) {
+        bestScore = score;
         best = {
           x,
-          y: surf.height + 0.12,
+          y: Math.max(0.04, surf.height * 0.28),
           z,
-          foam: surf.foam,
+          foam: Math.max(surf.foam, 0.42),
           height: surf.height,
-          breaking: surf.foam > 0.12 || surf.height > 0.12 || Math.hypot(surf.dx, surf.dz) > 0.04,
+          breaking: true,
+          travelX: travel.x,
+          travelZ: travel.z,
         };
       }
     }
-  }
-  if (!best.breaking) {
-    best.breaking = true;
-    best.foam = Math.max(best.foam, 0.55);
-    best.height = Math.max(best.height, 0.45);
-    best.y = Math.max(best.y, 0.55);
   }
   return best;
 }

@@ -43,6 +43,9 @@ export class SurfScene {
   private scenery: THREE.Group | null = null;
   private avatarId: AvatarId = "lakeWinter";
   lastBreak: BreakSample | null = null;
+  private breakHold = 0;
+  private heldBreak: BreakSample | null = null;
+  private lastWaves: WaveField | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -354,21 +357,43 @@ export class SurfScene {
     heading = 0,
   ): BreakSample {
     this.splash.update(dt);
-    const brk = findBreak(waves, depth, riderX, riderZ, time, fromDeg, heading);
-    const dx = riderX - this.camera.position.x;
-    const dz = riderZ - this.camera.position.z;
-    const len = Math.hypot(dx, dz) || 1;
-    const sx = -dz / len;
-    const sz = dx / len;
+    if (waves !== this.lastWaves) {
+      this.lastWaves = waves;
+      this.breakHold = 0;
+      this.heldBreak = null;
+    }
+    let brk = findBreak(waves, depth, riderX, riderZ, time, fromDeg, heading);
+    if (brk.breaking) {
+      this.heldBreak = { ...brk };
+      this.breakHold = 0.45;
+    } else if (this.breakHold > 0 && this.heldBreak) {
+      this.breakHold -= dt;
+      brk = { ...this.heldBreak, breaking: true };
+    } else {
+      this.heldBreak = null;
+      this.breakHold = 0;
+    }
+    brk.y = Math.max(0.06, brk.y);
     const portrait = typeof window !== "undefined" && window.innerWidth <= 980 && window.innerHeight > window.innerWidth;
-    const ahead = portrait ? 6.8 : 7.4;
-    const side = portrait ? 2.5 : 5.2;
-    brk.x = riderX + (dx / len) * ahead + sx * side;
-    brk.z = riderZ + (dz / len) * ahead + sz * side;
-    brk.y = Math.max(0.08, brk.y);
+    let lookX = riderX - this.camera.position.x;
+    let lookZ = riderZ - this.camera.position.z;
+    const lookLen = Math.hypot(lookX, lookZ) || 1;
+    lookX /= lookLen;
+    lookZ /= lookLen;
+    const yaw = Math.atan2(lookX, -lookZ);
+    if (brk.breaking) {
+      const rightX = lookZ;
+      const rightZ = -lookX;
+      const ahead = portrait ? 13.6 : 16.4;
+      const side = portrait ? -2.2 : 3.6;
+      brk.x = riderX + lookX * ahead + rightX * side;
+      brk.z = riderZ + lookZ * ahead + rightZ * side;
+      brk.y = Math.max(brk.y, 0.1);
+    }
     this.breakWave.update(brk, time);
-    if (portrait) this.breakWave.group.scale.multiplyScalar(0.68);
-    this.breakWave.group.lookAt(this.camera.position.x, this.camera.position.y, this.camera.position.z);
+    if (brk.breaking) this.breakWave.group.scale.setScalar(portrait ? 0.58 : 1.28);
+    const twist = portrait ? 0.2 : 4.7;
+    this.breakWave.group.rotation.set(0, yaw + twist, 0);
     this.lastBreak = brk;
     return brk;
   }
@@ -418,7 +443,7 @@ export class SurfScene {
       if (this.camera.position.distanceTo(desired) > 40) this.camera.position.copy(desired);
       else this.camera.position.lerp(desired, 0.16);
       this.liftCameraAboveGround(2.4);
-      this.camera.lookAt(board.x, board.y + (portrait ? 0.15 : 0.7), board.z);
+      this.camera.lookAt(board.x, board.y + (portrait ? 0.7 : 0.85), board.z);
       this.applyWipeCamera();
     } else {
       const yaw = heading + this.look.yaw;
