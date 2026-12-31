@@ -384,16 +384,16 @@ export class SurfScene {
     if (brk.breaking) {
       const rightX = lookZ;
       const rightZ = -lookX;
-      const ahead = portrait ? 13.6 : 16.4;
-      const side = portrait ? -2.2 : 3.6;
+      const ahead = portrait ? 11.2 : 10.6;
+      const side = portrait ? -3.6 : -7.6;
       brk.x = riderX + lookX * ahead + rightX * side;
       brk.z = riderZ + lookZ * ahead + rightZ * side;
-      brk.y = Math.max(brk.y, 0.1);
+      brk.y = 0.04;
     }
     this.breakWave.update(brk, time);
-    if (brk.breaking) this.breakWave.group.scale.setScalar(portrait ? 0.58 : 1.28);
-    const twist = portrait ? 0.2 : 4.7;
-    this.breakWave.group.rotation.set(0, yaw + twist, 0);
+    if (brk.breaking) this.breakWave.group.scale.setScalar(portrait ? 0.62 : 0.96);
+    const twist = portrait ? -1.22 : -1.18;
+    this.breakWave.group.rotation.set(0, -yaw + twist, 0);
     this.lastBreak = brk;
     return brk;
   }

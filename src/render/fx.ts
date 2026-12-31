@@ -196,7 +196,7 @@ const WAVE_PROFILE: Array<[number, number]> = [
 
 function waveBodyGeometry(): THREE.BufferGeometry {
   const half = 5.6;
-  const rings = 24;
+  const rings = 36;
   const positions: number[] = [];
   const indices: number[] = [];
   for (let r = 0; r <= rings; r++) {
@@ -245,13 +245,13 @@ export class BreakWave {
 
   constructor() {
     const water = new THREE.MeshStandardMaterial({
-      color: 0x3eb4c4,
-      roughness: 0.2,
-      metalness: 0.03,
+      color: 0x4ec4d4,
+      roughness: 0.18,
+      metalness: 0.04,
       transparent: true,
-      opacity: 0.97,
-      emissive: 0x1a6d7c,
-      emissiveIntensity: 0.32,
+      opacity: 0.96,
+      emissive: 0x2a8ea0,
+      emissiveIntensity: 0.38,
       side: THREE.DoubleSide,
     });
     const foamMat = new THREE.MeshStandardMaterial({
@@ -311,7 +311,7 @@ export class BreakWave {
     (this.spray.material as THREE.PointsMaterial).opacity = show ? 0.85 + strength * 0.15 : 0;
     (this.spray.material as THREE.PointsMaterial).size = 0.42;
     (this.foamSheet.material as THREE.MeshBasicMaterial).opacity = show ? 0.62 + strength * 0.28 : 0;
-    this.group.scale.setScalar(1.42 + Math.min(0.28, Math.max(0, sample.height) * 0.18) + strength * 0.12);
+    this.group.scale.setScalar(1);
     this.lip.position.y = Math.sin(time * 2.2) * 0.04;
     const attr = this.spray.geometry.getAttribute("position") as THREE.BufferAttribute;
     for (let i = 0; i < attr.count; i++) {

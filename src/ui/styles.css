@@ -465,7 +465,7 @@ select, input[type="number"] {
     gap: 6px;
   }
   .hud.touch-ui .play-dock {
-    top: calc(118px + var(--safe-top));
+    top: calc(168px + var(--safe-top));
     bottom: auto;
     left: calc(8px + var(--safe-left));
     right: auto;
@@ -500,7 +500,7 @@ select, input[type="number"] {
   .hud.options-open .left { max-height: min(34vh, 280px); }
   .hud.options-open .right { bottom: calc(64px + var(--safe-bottom)); max-height: min(34vh, 280px); }
   .wind-flag {
-    top: calc(168px + var(--safe-top));
+    top: calc(176px + var(--safe-top));
     right: calc(8px + var(--safe-right));
     width: 118px;
   }
