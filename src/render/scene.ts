@@ -5,9 +5,11 @@ import type { WaveComponent } from "../physics/spectrum";
 import type { TerrainModel } from "../terrain/bathymetry";
 import type { Spot } from "../spots";
 import { buildBoardMesh, buildSurfer } from "./boardMesh";
+import { buildScenery, lookFor } from "./scenery";
 import { skyFragment, skyVertex, waterFragment, waterVertex } from "./shaders";
+import type { AvatarId } from "./avatarMesh";
 
-export type CameraMode = "orbit" | "chase" | "fp";
+export type CameraMode = "follow" | "overhead" | "fp" | "orbit" | "chase";
 
 export class SurfScene {
   renderer: THREE.WebGLRenderer;
@@ -21,14 +23,17 @@ export class SurfScene {
   waterMat: THREE.ShaderMaterial;
   wind: THREE.Points;
   ice: THREE.Mesh;
-  mode: CameraMode = "orbit";
+  mode: CameraMode = "follow";
   orbit = { theta: 0.9, phi: 1.18, radius: 28, target: new THREE.Vector3() };
+  look = { yaw: 0, pitch: 0.16, distance: 9.2 };
   private depthTex: THREE.DataTexture | null = null;
   private heightAt: ((x: number, z: number) => number) | null = null;
   private waterLevel = 0;
   private dragging = false;
   private lastX = 0;
   private lastY = 0;
+  private scenery: THREE.Group | null = null;
+  private avatarId: AvatarId = "lakeWinter";
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -120,19 +125,36 @@ export class SurfScene {
       this.dragging = false;
     });
     window.addEventListener("pointermove", (e) => {
-      if (!this.dragging || this.mode !== "orbit") return;
       const dx = e.clientX - this.lastX;
       const dy = e.clientY - this.lastY;
+      if (this.mode === "orbit") {
+        if (!this.dragging) return;
+        this.lastX = e.clientX;
+        this.lastY = e.clientY;
+        this.orbit.theta -= dx * 0.005;
+        this.orbit.phi = Math.max(0.15, Math.min(1.45, this.orbit.phi + dy * 0.005));
+        return;
+      }
+      if (e.target !== canvas) return;
       this.lastX = e.clientX;
       this.lastY = e.clientY;
-      this.orbit.theta -= dx * 0.005;
-      this.orbit.phi = Math.max(0.15, Math.min(1.45, this.orbit.phi + dy * 0.005));
+      if (this.mode === "follow" || this.mode === "chase" || this.mode === "fp") {
+        this.look.yaw -= dx * 0.0045;
+        this.look.pitch = Math.max(-0.35, Math.min(0.55, this.look.pitch + dy * 0.003));
+      }
+    });
+    canvas.addEventListener("pointerenter", (e) => {
+      this.lastX = e.clientX;
+      this.lastY = e.clientY;
     });
     canvas.addEventListener(
       "wheel",
       (e) => {
-        if (this.mode !== "orbit") return;
-        this.orbit.radius = Math.max(16, Math.min(420, this.orbit.radius * (e.deltaY > 0 ? 1.08 : 0.92)));
+        if (this.mode === "orbit") {
+          this.orbit.radius = Math.max(16, Math.min(420, this.orbit.radius * (e.deltaY > 0 ? 1.08 : 0.92)));
+          return;
+        }
+        this.look.distance = Math.max(5.5, Math.min(22, this.look.distance * (e.deltaY > 0 ? 1.08 : 0.92)));
       },
       { passive: true },
     );
@@ -144,8 +166,16 @@ export class SurfScene {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
   }
 
+  setAvatar(id: AvatarId): void {
+    this.avatarId = id;
+    this.surfer = buildSurfer(id);
+  }
+
   setBoard(shape: BoardShape, efin?: EfinConfig | null): void {
     this.scene.remove(this.board);
+    const nextAvatar: AvatarId =
+      shape.lengthIn >= 120 ? "supPaddler" : shape.lengthIn >= 112 && shape.widthIn < 21 ? "bigWave" : this.avatarId;
+    if (nextAvatar !== this.avatarId || !this.surfer) this.setAvatar(nextAvatar);
     this.board = buildBoardMesh(shape, efin);
     this.board.add(this.surfer);
     this.surfer.position.set(0, 0.08, -0.1);
@@ -157,6 +187,16 @@ export class SurfScene {
     this.waterLevel = terrain.waterLevelMsl;
     if (this.terrainMesh) this.scene.remove(this.terrainMesh);
     if (this.water) this.scene.remove(this.water);
+    if (this.scenery) this.scene.remove(this.scenery);
+    this.scenery = buildScenery(spot, terrain);
+    this.scene.add(this.scenery);
+    const look = lookFor(spot);
+    this.avatarId = spot.track === "lake" ? "lakeWinter" : "oceanShort";
+    const previous = this.surfer;
+    this.setAvatar(this.avatarId);
+    this.board.remove(previous);
+    this.board.add(this.surfer);
+    this.surfer.position.set(0, 0.08, -0.1);
     const res = terrain.resolution;
     const geo = new THREE.PlaneGeometry(terrain.sizeM, terrain.sizeM, res - 1, res - 1);
     geo.rotateX(-Math.PI / 2);
@@ -169,14 +209,15 @@ export class SurfScene {
       pos.setY(i, h);
       const land = h > 0.15;
       if (land) {
-        const dune = spot.track === "lake";
-        colors[i * 3] = dune ? 0.76 : 0.45;
-        colors[i * 3 + 1] = dune ? 0.68 : 0.42;
-        colors[i * 3 + 2] = dune ? 0.48 : 0.32;
+        const sand = new THREE.Color(look.sand);
+        colors[i * 3] = sand.r;
+        colors[i * 3 + 1] = sand.g;
+        colors[i * 3 + 2] = sand.b;
       } else {
-        colors[i * 3] = 0.28;
-        colors[i * 3 + 1] = 0.26;
-        colors[i * 3 + 2] = 0.2;
+        const wet = new THREE.Color(look.rock);
+        colors[i * 3] = wet.r * 0.55;
+        colors[i * 3 + 1] = wet.g * 0.55;
+        colors[i * 3 + 2] = wet.b * 0.5;
       }
     }
     geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
@@ -199,15 +240,9 @@ export class SurfScene {
     this.water = new THREE.Mesh(waterGeo, this.waterMat);
     this.scene.add(this.water);
 
-    if (spot.track === "lake") {
-      this.waterMat.uniforms.uDeep.value.set(0x123f3c);
-      this.waterMat.uniforms.uShallow.value.set(0x4e9a7a);
-      this.waterMat.uniforms.uLake.value = 1;
-    } else {
-      this.waterMat.uniforms.uDeep.value.set(0x06243f);
-      this.waterMat.uniforms.uShallow.value.set(0x1f7ea0);
-      this.waterMat.uniforms.uLake.value = 0;
-    }
+    this.waterMat.uniforms.uDeep.value.set(look.waterDeep);
+    this.waterMat.uniforms.uShallow.value.set(look.waterShallow);
+    this.waterMat.uniforms.uLake.value = spot.track === "lake" ? 1 : 0;
   }
 
   setWaves(waves: WaveComponent[], time: number): void {
@@ -257,6 +292,9 @@ export class SurfScene {
 
   frameSpot(target: THREE.Vector3, beachFacingDeg: number): void {
     this.orbit.target.copy(target);
+    this.look.yaw = 0;
+    this.look.pitch = 0.16;
+    this.look.distance = 9.2;
     // Sit on the water side of the lineup, looking back toward the beach.
     const face = (beachFacingDeg * Math.PI) / 180;
     this.orbit.theta = Math.atan2(Math.sin(face), -Math.cos(face));
@@ -271,7 +309,8 @@ export class SurfScene {
   }
 
   updateCamera(board: THREE.Vector3, heading: number): void {
-    if (this.mode === "orbit") {
+    const mode = this.mode === "chase" ? "follow" : this.mode;
+    if (mode === "orbit") {
       const { theta, phi, radius, target } = this.orbit;
       this.camera.position.set(
         target.x + radius * Math.sin(phi) * Math.sin(theta),
@@ -280,17 +319,31 @@ export class SurfScene {
       );
       this.liftCameraAboveGround();
       this.camera.lookAt(target);
-    } else if (this.mode === "chase") {
-      const back = new THREE.Vector3(-Math.sin(heading) * 7.4, 4.1, Math.cos(heading) * 7.4);
-      const desired = board.clone().add(back);
+    } else if (mode === "overhead") {
+      const desired = new THREE.Vector3(board.x, board.y + 22, board.z + 0.2);
+      if (this.camera.position.distanceTo(desired) > 80) this.camera.position.copy(desired);
+      else this.camera.position.lerp(desired, 0.16);
+      this.camera.up.set(Math.sin(heading), 0, -Math.cos(heading));
+      this.camera.lookAt(board.x, board.y, board.z);
+      this.camera.up.set(0, 1, 0);
+    } else if (mode === "follow") {
+      const yaw = heading + this.look.yaw;
+      const dist = this.look.distance;
+      const height = 2.4 + this.look.pitch * 6;
+      const desired = new THREE.Vector3(board.x - Math.sin(yaw) * dist, board.y + height, board.z + Math.cos(yaw) * dist);
       if (this.camera.position.distanceTo(desired) > 40) this.camera.position.copy(desired);
-      else this.camera.position.lerp(desired, 0.18);
-      this.liftCameraAboveGround(3.2);
-      this.camera.lookAt(board.x, board.y + 0.25, board.z);
+      else this.camera.position.lerp(desired, 0.16);
+      this.liftCameraAboveGround(2.4);
+      this.camera.lookAt(board.x, board.y + 0.7, board.z);
     } else {
-      const eye = board.clone().add(new THREE.Vector3(Math.sin(heading) * 0.2, 1.35, -Math.cos(heading) * 0.2));
+      const yaw = heading + this.look.yaw;
+      const eye = board.clone().add(new THREE.Vector3(Math.sin(yaw) * 0.15, 1.35, -Math.cos(yaw) * 0.15));
       this.camera.position.copy(eye);
-      this.camera.lookAt(board.x + Math.sin(heading) * 12, board.y + 0.6, board.z - Math.cos(heading) * 12);
+      this.camera.lookAt(
+        board.x + Math.sin(yaw) * 12,
+        board.y + 0.55 + this.look.pitch * 4,
+        board.z - Math.cos(yaw) * 12,
+      );
     }
   }
 

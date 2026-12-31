@@ -1,0 +1,79 @@
+export const CONTROL_ROWS: { keys: string; action: string }[] = [
+  { keys: "W / ↑", action: "Paddle" },
+  { keys: "A D / ← →", action: "Turn and trim" },
+  { keys: "S / ↓", action: "Stall" },
+  { keys: "Space", action: "Pop up" },
+  { keys: "Shift", action: "Pump, or throttle with power on" },
+  { keys: "Ctrl", action: "Duck dive" },
+  { keys: "Q", action: "Cutback" },
+  { keys: "Mouse", action: "Look around" },
+  { keys: "Wheel", action: "Zoom" },
+  { keys: "V", action: "Change view" },
+  { keys: "R", action: "Return to the lineup" },
+  { keys: "Tab", action: "Play options" },
+];
+
+export function controlsMarkup(): string {
+  return CONTROL_ROWS.map((row) => `<div class="ctrl-row"><kbd>${row.keys}</kbd><span>${row.action}</span></div>`).join("");
+}
+
+export function flyToward(from: DOMRect, to: DOMRect): { x: number; y: number; scale: number } {
+  const x = to.left + to.width / 2 - (from.left + from.width / 2);
+  const y = to.top + to.height / 2 - (from.top + from.height / 2);
+  const scale = Math.max(0.08, Math.min(to.width / Math.max(1, from.width), 0.22));
+  return { x, y, scale };
+}
+
+export class ControlCoach {
+  private flashed = false;
+  private flying = false;
+  private timer = 0;
+
+  constructor(
+    private flash: HTMLElement,
+    private panel: HTMLElement,
+    private button: HTMLElement,
+  ) {
+    this.flash.innerHTML = `<h2>Controls</h2>${controlsMarkup()}<p>These stay under Controls.</p>`;
+    this.panel.innerHTML = `<h2>Controls</h2>${controlsMarkup()}`;
+  }
+
+  start(): void {
+    if (this.flashed) return;
+    this.flashed = true;
+    this.flash.hidden = false;
+    this.flash.classList.add("show");
+    this.timer = window.setTimeout(() => this.dismiss(), 3400);
+  }
+
+  dismiss(): void {
+    if (this.flying || this.flash.hidden) return;
+    window.clearTimeout(this.timer);
+    this.flying = true;
+    const from = this.flash.getBoundingClientRect();
+    const to = this.button.getBoundingClientRect();
+    const fly = flyToward(from, to);
+    this.flash.style.transform = `translate(${fly.x}px, ${fly.y}px) scale(${fly.scale})`;
+    this.flash.style.opacity = "0";
+    window.setTimeout(() => {
+      this.flash.hidden = true;
+      this.flash.classList.remove("show");
+      this.flash.style.transform = "";
+      this.flash.style.opacity = "";
+      this.flying = false;
+      this.button.classList.add("pulse");
+      window.setTimeout(() => this.button.classList.remove("pulse"), 1400);
+    }, 720);
+  }
+
+  toggle(): void {
+    this.dismiss();
+    this.panel.hidden = !this.panel.hidden;
+    this.button.classList.toggle("active", !this.panel.hidden);
+  }
+
+  close(): void {
+    this.panel.hidden = true;
+    this.button.classList.remove("active");
+  }
+}

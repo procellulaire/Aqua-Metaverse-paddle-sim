@@ -1,6 +1,15 @@
 import "./ui/styles.css";
 import * as THREE from "three";
 import { fetchConditions, nearestIndex, sampleHour, type ConditionsBundle, type HourSample } from "./data/feeds";
+import {
+  captureAccessToken,
+  emptyProfile,
+  fetchRiderProfile,
+  loginUrl,
+  stripTokenFromUrl,
+  TOKEN_KEY,
+  type RiderProfile,
+} from "./data/profile";
 import { cloneBoard, deriveHydro, PRESETS, type BoardShape } from "./physics/board";
 import { clamp, fromDirToTravel, waterDensity } from "./physics/constants";
 import {
@@ -26,10 +35,12 @@ import { buildSpectrum } from "./physics/spectrum";
 import { emptyWaveField, sampleSurface, type WaveField } from "./physics/waves";
 import { SurfScene, type CameraMode } from "./render/scene";
 import { compareLayouts, type LayoutTrial } from "./sim/compare";
-import { createRider, stepRider, type InputState, type RiderState } from "./sim/rider";
+import { coachHint, createRider, stepRider, type InputState, type RiderState } from "./sim/rider";
 import { SPOTS, spotById, type Spot } from "./spots";
 import { buildTerrain, findLineup, loadBathy, type TerrainModel } from "./terrain/bathymetry";
 import { assetUrl } from "./assetUrl";
+import { RideDashboard, renderProfile } from "./ui/dashboard";
+import { ControlCoach } from "./ui/controls";
 
 type Drive = "live" | "lakeClassic" | "oceanXL" | "tsunami" | "rogue";
 
@@ -42,14 +53,35 @@ app.innerHTML = `
         <h1>Breakline</h1>
         <p>Lake Ontario wind swell and ocean breaks, driven by past, live, and forecast feeds.</p>
       </div>
-      <div class="honesty" id="honesty"></div>
+      <div class="profile" id="profile">
+        <div class="avatar" id="avatar" aria-label="Rider photo"></div>
+        <div class="profile-meta">
+          <b id="profileName">Guest</b>
+          <button class="tiny" id="signIn" type="button">Sign in</button>
+        </div>
+      </div>
       <div class="modes">
-        <button class="mode active" data-cam="orbit">Orbit</button>
-        <button class="mode" data-cam="chase">Chase</button>
-        <button class="mode" data-cam="fp">First person</button>
+        <button class="mode active" data-cam="follow">Follow</button>
+        <button class="mode" data-cam="overhead">Overhead</button>
+        <button class="mode" data-cam="fp">Cockpit</button>
+        <button class="mode" data-cam="orbit">Free</button>
       </div>
     </div>
     <div class="panel left">
+      <h2>Play options</h2>
+      <p class="muted" id="honesty"></p>
+      <label class="slider">Ride assist
+        <select id="assistToggle">
+          <option value="1" selected>On — easier takeoff and trim</option>
+          <option value="0">Off — stricter timing</option>
+        </select>
+      </label>
+      <label class="slider">Coach hints
+        <select id="coachToggle">
+          <option value="1" selected>On</option>
+          <option value="0">Off</option>
+        </select>
+      </label>
       <h2>Spots</h2>
       <div id="spots"></div>
       <h2>Drive</h2>
@@ -67,16 +99,38 @@ app.innerHTML = `
       <div id="hydro"></div>
       <div id="compare"></div>
     </div>
-    <div class="efin-hud panel" id="efinhud"></div>
+    <div class="play-dock" id="playDock">
+      <div class="dock-actions">
+        <button class="hud-chip" id="controlsBtn" type="button">Controls</button>
+        <button class="hud-chip" id="optionsBtn" type="button">Play options</button>
+      </div>
+      <div class="panel dashboard" id="dashboard">
+        <div class="dash-card">
+          <h2>Spot map</h2>
+          <canvas id="spotMap" width="160" height="120"></canvas>
+        </div>
+        <div class="dash-card">
+          <h2>Wave radar</h2>
+          <canvas id="waveRadar" width="160" height="120"></canvas>
+        </div>
+        <div class="dash-card wind-card">
+          <h2>Wind</h2>
+          <canvas id="windFlag" width="200" height="84"></canvas>
+        </div>
+      </div>
+      <div class="ride-status" id="rideStatus">Paddle out</div>
+    </div>
+    <div class="panel controls-panel" id="controlsPanel" hidden></div>
+    <div class="efin-hud panel" id="efinhud" hidden></div>
     <div class="panel bottom">
       <div class="scrub">
         <div class="time-label" id="kind">NOW</div>
         <input id="scrub" type="range" min="0" max="1" value="0" />
         <div class="time-label" id="when">loading</div>
       </div>
-      <div class="help">Orbit: drag / wheel. Surf: W paddle, A/D turn, Space takeoff, Shift throttle, S stall. E-fin numbers are adjustable estimates.</div>
     </div>
   </div>
+  <div class="control-flash" id="controlFlash" hidden></div>
 `;
 
 const canvas = document.querySelector("#viewport") as HTMLCanvasElement;
@@ -105,6 +159,13 @@ let propulsion: PropulsionSample | null = null;
 let throttleSlider = 0;
 let thrustUnit: "kgf" | "N" = "kgf";
 let trials: LayoutTrial[] = [];
+let profile: RiderProfile = emptyProfile();
+let dashboard: RideDashboard | null = null;
+let coach: ControlCoach | null = null;
+let rideAssist = true;
+let coachHints = true;
+let lineup = { x: 0, z: 80 };
+const CAM_CYCLE: CameraMode[] = ["follow", "overhead", "fp", "orbit"];
 
 const honesty = document.querySelector("#honesty")!;
 honesty.textContent =
@@ -115,6 +176,24 @@ function $(id: string): HTMLElement {
   const el = document.querySelector(sel);
   if (!el) throw new Error(`Missing UI node ${sel}`);
   return el as HTMLElement;
+}
+
+async function bootProfile(): Promise<void> {
+  const token = captureAccessToken(localStorage, window.location.href);
+  const cleaned = stripTokenFromUrl(window.location.href);
+  if (cleaned !== window.location.href) history.replaceState({}, "", cleaned);
+  if (!token) {
+    profile = emptyProfile();
+    renderProfile(profile);
+    return;
+  }
+  try {
+    profile = await fetchRiderProfile(token);
+  } catch {
+    localStorage.removeItem(TOKEN_KEY);
+    profile = emptyProfile();
+  }
+  renderProfile(profile);
 }
 
 function renderSpots(): void {
@@ -473,7 +552,8 @@ async function loadSpot(next: Spot): Promise<void> {
   const grid = await loadBathy(spot);
   terrain = buildTerrain(spot, grid);
   scene.setTerrain(spot, terrain);
-  const lineup = findLineup(terrain, spot);
+  const found = findLineup(terrain, spot);
+  lineup = { x: found.x, z: found.z };
   rider = createRider(lineup.x, lineup.z, (spot.beachFacingDeg + 180) % 360);
   scene.frameSpot(new THREE.Vector3(lineup.x, 1.5, lineup.z), spot.beachFacingDeg);
   if (spot.track === "lake" && board.name === PRESETS.gun.name) {
@@ -523,6 +603,25 @@ function bindUi(): void {
       renderEditor();
       renderConditions();
     }
+    if (t.closest("#controlsBtn")) {
+      coach?.toggle();
+      return;
+    }
+    if (t.closest("#optionsBtn")) {
+      document.querySelector(".hud")?.classList.toggle("options-open");
+      t.closest("#optionsBtn")?.classList.toggle("active");
+      return;
+    }
+    if (t.closest("#signIn")) {
+      if (profile.signedIn) {
+        localStorage.removeItem(TOKEN_KEY);
+        profile = emptyProfile();
+        renderProfile(profile);
+      } else {
+        window.location.href = loginUrl(stripTokenFromUrl(window.location.href));
+      }
+      return;
+    }
     if ((t.closest("#runCompare") as HTMLElement | null) && terrain) {
       trials = compareLayouts(
         board,
@@ -548,6 +647,15 @@ function bindUi(): void {
       renderConditions();
       return;
     }
+    if (t.id === "assistToggle") {
+      rideAssist = t.value === "1";
+      return;
+    }
+    if (t.id === "coachToggle") {
+      coachHints = t.value === "1";
+      $("rideStatus").hidden = !coachHints;
+      return;
+    }
     const efinKey = t.dataset.efin;
     if (efinKey) {
       applyEfinInput(efinKey, t);
@@ -568,10 +676,33 @@ function bindUi(): void {
     renderConditions();
   });
   window.addEventListener("keydown", (e) => {
-    if (e.key === " " || e.key.startsWith("Arrow")) e.preventDefault();
-    keys.add(e.key.toLowerCase());
+    if (e.key === " " || e.key.startsWith("Arrow") || e.key === "Tab") e.preventDefault();
+    const key = e.key.toLowerCase();
+    keys.add(key);
+    if (["w", "a", "s", "d", " ", "shift", "control", "q", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key) || e.key === " ") {
+      coach?.dismiss();
+    }
+    if (key === "v" && !e.repeat) cycleCamera();
+    if (key === "r" && !e.repeat) resetLineup();
+    if (e.key === "Tab" && !e.repeat) {
+      document.querySelector(".hud")?.classList.toggle("options-open");
+      $("optionsBtn").classList.toggle("active");
+    }
+    if (key === "escape") coach?.close();
   });
   window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+}
+
+function cycleCamera(): void {
+  const current = scene.mode === "chase" ? "follow" : scene.mode;
+  const next = CAM_CYCLE[(CAM_CYCLE.indexOf(current) + 1) % CAM_CYCLE.length];
+  scene.mode = next;
+  document.querySelectorAll("[data-cam]").forEach((el) => el.classList.toggle("active", (el as HTMLElement).dataset.cam === next));
+}
+
+function resetLineup(): void {
+  rider = createRider(lineup.x, lineup.z, (spot.beachFacingDeg + 180) % 360);
+  scene.frameSpot(new THREE.Vector3(lineup.x, 1.5, lineup.z), spot.beachFacingDeg);
 }
 
 function applyEfinInput(key: string, t: HTMLInputElement): void {
@@ -622,6 +753,10 @@ function inputState(): InputState {
     brake: keys.has("s") || keys.has("arrowdown"),
     throttle: currentThrottle(),
     steer: (right ? 1 : 0) - (left ? 1 : 0),
+    pump: keys.has("shift"),
+    duck: keys.has("control"),
+    cutback: keys.has("q"),
+    assist: rideAssist,
   };
 }
 
@@ -643,8 +778,11 @@ function tick(now: number): void {
       thrustN: propulsion.thrustN,
       yawNm: propulsion.yawNm,
       massKg: loads.riderKg + loads.suitKg + hydro.massKg,
-      catchNeed,
+      catchNeed: rideAssist ? catchNeed * 0.82 : catchNeed,
     });
+    const limit = terrain.sizeM / 2 - 36;
+    rider.x = clamp(rider.x, -limit, limit);
+    rider.z = clamp(rider.z, -limit, limit);
     const surf = sampleSurface(waves, terrain, rider.x, rider.z, simTime);
     const pitch = Math.atan(surf.dz) * 0.65;
     const roll = Math.atan(surf.dx) * 0.65;
@@ -666,9 +804,28 @@ function tick(now: number): void {
       fog: clamp(((sample?.cloud ?? 0) / 100) * 0.4 + (air < 0 ? 0.25 : 0), 0, 1),
     });
     scene.updateCamera(scene.board.position, rider.heading);
+    if (dashboard) {
+      dashboard.drawMap(spot, terrain, rider.x, rider.z, rider.heading);
+      dashboard.drawRadar(
+        waves,
+        terrain,
+        rider.x,
+        rider.z,
+        rider.heading,
+        simTime,
+        sample?.fromDeg ?? spot.idealSwellFromDeg,
+        activePeriod(),
+        now,
+      );
+      dashboard.drawFlag(sample?.windFrom ?? null, sample?.windKmh ?? null, now);
+    }
     if (Math.floor(now / 250) !== Math.floor((now - dt * 1000) / 250)) {
       renderConditions();
       renderEfinHud();
+      $("rideStatus").textContent = coachHints
+        ? `${rider.move} · ${rider.speed.toFixed(1)} m/s · ${coachHint(rider, surf, rideAssist)}`
+        : `${rider.mode} · ${rider.speed.toFixed(1)} m/s`;
+      $("efinhud").hidden = !efin.enabled;
     }
   }
   scene.render();
@@ -680,8 +837,17 @@ renderDrives();
 renderPresets();
 renderEditor();
 bindUi();
+renderProfile(profile);
+void bootProfile();
 try {
   scene = new SurfScene(canvas);
+  scene.mode = "follow";
+  coach = new ControlCoach($("controlFlash"), $("controlsPanel"), $("controlsBtn"));
+  dashboard = new RideDashboard(
+    $("spotMap") as HTMLCanvasElement,
+    $("waveRadar") as HTMLCanvasElement,
+    $("windFlag") as HTMLCanvasElement,
+  );
   scene.setBoard(board, null);
   void loadEfinPresets().then((file) => {
     efinFile = file;
@@ -692,7 +858,10 @@ try {
     renderPresets();
     renderEditor();
   });
-  void loadSpot(spot).then(() => requestAnimationFrame(tick));
+  void loadSpot(spot).then(() => {
+    requestAnimationFrame(tick);
+    coach?.start();
+  });
   (window as unknown as { __breakline: unknown }).__breakline = {
     snapshot: () => ({
       spot: spot.id,
@@ -714,6 +883,13 @@ try {
       trackingFin: efin.trackingFin,
       speedKmh: rider.speed * 3.6,
       trials,
+      profile,
+      dashboard: dashboard?.snapshot() ?? null,
+      riderX: rider.x,
+      riderZ: rider.z,
+      move: rider.move,
+      assist: rideAssist,
+      camera: scene.mode,
     }),
     selectPreset: (id: string) => {
       const btn = document.querySelector(`[data-preset="${id}"]`) as HTMLButtonElement | null;
@@ -724,7 +900,8 @@ try {
       btn?.click();
     },
     setCam: (id: CameraMode) => {
-      const btn = document.querySelector(`[data-cam="${id}"]`) as HTMLButtonElement | null;
+      const mapped = id === "chase" ? "follow" : id;
+      const btn = document.querySelector(`[data-cam="${mapped}"]`) as HTMLButtonElement | null;
       btn?.click();
     },
     setThrottle: (value: number) => {

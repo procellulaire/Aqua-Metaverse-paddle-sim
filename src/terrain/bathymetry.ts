@@ -200,8 +200,9 @@ export function findLineup(terrain: TerrainModel, spot: Spot): { x: number; z: n
   const oz = -Math.cos(face);
   let best = { x: ox * 90, z: oz * 90, score: -1e9 };
   const half = terrain.sizeM / 2;
-  for (let z = -half + 40; z <= half - 40; z += 16) {
-    for (let x = -half + 40; x <= half - 40; x += 16) {
+  const margin = 260;
+  for (let z = -half + margin; z <= half - margin; z += 16) {
+    for (let x = -half + margin; x <= half - margin; x += 16) {
       const d = terrain.sampleDepth(x, z);
       if (d < 1.4 || d > 7.5) continue;
       const shore = terrain.sampleDepth(x - ox * 24, z - oz * 24);
