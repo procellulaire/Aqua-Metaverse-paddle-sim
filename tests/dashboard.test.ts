@@ -67,9 +67,9 @@ test("social profile uses a photo when one is present and otherwise stays empty"
 });
 
 test("sign-on token is read from the return URL and then stripped", () => {
-  const href = "https://procellulaire.github.io/acquametaverse-breakline/?access_token=abc123&is_new_user=false";
+  const href = "https://procellulaire.github.io/Aqua-Metaverse-paddle-sim/?access_token=abc123&is_new_user=false";
   assert.equal(readTokenFromUrl(href), "abc123");
-  assert.equal(stripTokenFromUrl(href), "https://procellulaire.github.io/acquametaverse-breakline/");
+  assert.equal(stripTokenFromUrl(href), "https://procellulaire.github.io/Aqua-Metaverse-paddle-sim/");
   const store = new Map<string, string>();
   const storage = {
     getItem: (key: string) => store.get(key) ?? null,

@@ -13,7 +13,7 @@ npm start
 
 The production server listens on `0.0.0.0:$PORT` (default `4173`) and serves the built app plus `/api/conditions`.
 
-GitHub Pages build, served from `/acquametaverse-breakline/`:
+GitHub Pages build. The workflow sets `PAGES_BASE` from the repository name, so a later rename does not need a hardcoded path:
 
 ```bash
 npm run build:pages
@@ -21,9 +21,9 @@ npm run build:pages
 
 The Pages workflow builds and deploys on every push to `main`. Live Open-Meteo, NOAA, and USGS requests run in the browser. The NTWC tsunami feed has no CORS headers, so Pages uses `public/data/hazards.json`, refreshed by the scheduled cache workflow. If a live request fails, the app falls back to `public/data/conditions-<spot>.json`.
 
-Live site: `https://procellulaire.github.io/acquametaverse-breakline/`
+Live site: `https://procellulaire.github.io/Aqua-Metaverse-paddle-sim/`
 
-The full simulator is the Pages root. The self-contained Sandbanks HTML5 demo stays at `https://procellulaire.github.io/acquametaverse-breakline/sandbanks-demo.html`. That demo is the Outlet section only; other spots stay locked in that file.
+The full simulator is the Pages root. The self-contained Sandbanks HTML5 demo stays at `https://procellulaire.github.io/Aqua-Metaverse-paddle-sim/sandbanks-demo.html`. That demo is the Outlet section only; other spots stay locked in that file.
 
 Development:
 
