@@ -86,11 +86,18 @@ async function lakeWaterTemp() {
 }
 
 async function hazards() {
-  const out = { tsunami: "Tsunami feeds unavailable", quakes: "Earthquake feed unavailable", fetchedAt: new Date().toISOString() };
+  const out = {
+    tsunami: "Tsunami feeds unavailable",
+    quakes: "Earthquake feed unavailable",
+    fetchedAt: null,
+    tsunamiFetchedAt: null,
+    quakesFetchedAt: null,
+  };
   try {
     const atom = await fetchText("https://www.tsunami.gov/events/xml/PAAQAtom.xml");
     const titles = [...atom.matchAll(/<title>([^<]+)<\/title>/g)].map((m) => m[1]).slice(0, 4);
     out.tsunami = titles.length ? titles.join(" · ") : "No tsunami titles in NTWC atom feed";
+    out.tsunamiFetchedAt = new Date().toISOString();
   } catch (e) {
     out.tsunami = `Tsunami feed error: ${e.message}`;
   }
@@ -99,9 +106,12 @@ async function hazards() {
     const feats = geo.features ?? [];
     const big = feats.filter((f) => (f.properties?.mag ?? 0) >= 6);
     out.quakes = `${feats.length} M4.5+ events this week; ${big.length} M6+`;
+    out.quakesFetchedAt = new Date().toISOString();
   } catch (e) {
     out.quakes = `USGS feed error: ${e.message}`;
   }
+  const stamps = [out.tsunamiFetchedAt, out.quakesFetchedAt].filter(Boolean).sort();
+  out.fetchedAt = stamps[0] ?? new Date().toISOString();
   return out;
 }
 

@@ -19,7 +19,7 @@ GitHub Pages build. The workflow sets `PAGES_BASE` from the repository name, so 
 npm run build:pages
 ```
 
-The Pages workflow builds and deploys on every push to `main`. Live Open-Meteo, NOAA, and USGS requests run in the browser. The NTWC tsunami feed has no CORS headers, so Pages uses `public/data/hazards.json`, refreshed by the scheduled cache workflow. If a live request fails, the app falls back to `public/data/conditions-<spot>.json`.
+The Pages workflow builds and deploys on every push to `main`. The scheduled cache workflow commits refreshed snapshots with `GITHUB_TOKEN`, which does not start that Pages push trigger, so a successful cache run starts Pages through `workflow_run` and publishes the updated `main` snapshots. Live Open-Meteo, NOAA, and USGS requests run in the browser. The NTWC tsunami feed has no CORS headers, so Pages uses `public/data/hazards.json`, refreshed by the scheduled cache workflow. If a live request fails, the app falls back to `public/data/conditions-<spot>.json`.
 
 Live site: `https://procellulaire.github.io/Aqua-Metaverse-paddle-sim/`
 
