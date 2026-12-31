@@ -360,11 +360,15 @@ export class SurfScene {
     const len = Math.hypot(dx, dz) || 1;
     const sx = -dz / len;
     const sz = dx / len;
-    brk.x = riderX + (dx / len) * 8.6 + sx * 2.6;
-    brk.z = riderZ + (dz / len) * 8.6 + sz * 2.6;
-    brk.y = Math.max(0.05, brk.y);
+    const portrait = typeof window !== "undefined" && window.innerWidth <= 980 && window.innerHeight > window.innerWidth;
+    const ahead = portrait ? 6.8 : 7.4;
+    const side = portrait ? 2.5 : 5.2;
+    brk.x = riderX + (dx / len) * ahead + sx * side;
+    brk.z = riderZ + (dz / len) * ahead + sz * side;
+    brk.y = Math.max(0.08, brk.y);
     this.breakWave.update(brk, time);
-    this.breakWave.group.lookAt(this.camera.position.x, brk.y + 0.6, this.camera.position.z);
+    if (portrait) this.breakWave.group.scale.multiplyScalar(0.68);
+    this.breakWave.group.lookAt(this.camera.position.x, this.camera.position.y, this.camera.position.z);
     this.lastBreak = brk;
     return brk;
   }

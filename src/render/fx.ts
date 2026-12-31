@@ -175,12 +175,12 @@ export type BreakSample = {
 
 function waveBodyGeometry(): THREE.ExtrudeGeometry {
   const shape = new THREE.Shape();
-  shape.moveTo(-1.6, 0.02);
-  shape.quadraticCurveTo(-1.1, 1.5, -0.15, 2.35);
-  shape.quadraticCurveTo(0.55, 2.85, 1.15, 2.15);
-  shape.quadraticCurveTo(1.55, 1.45, 1.05, 0.85);
-  shape.quadraticCurveTo(0.55, 0.35, 0.15, 0.08);
-  shape.lineTo(-1.6, 0.02);
+  shape.moveTo(-1.85, 0.02);
+  shape.quadraticCurveTo(-1.35, 1.7, -0.25, 2.65);
+  shape.quadraticCurveTo(0.55, 3.25, 1.35, 2.45);
+  shape.quadraticCurveTo(1.95, 1.55, 1.15, 0.72);
+  shape.quadraticCurveTo(0.45, 0.18, -0.15, 0.06);
+  shape.lineTo(-1.85, 0.02);
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: 4.6,
     bevelEnabled: true,
@@ -195,11 +195,11 @@ function waveBodyGeometry(): THREE.ExtrudeGeometry {
 
 function curlCurve(): THREE.CatmullRomCurve3 {
   return new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-2.2, 1.7, 0.15),
-    new THREE.Vector3(-1.1, 2.35, 0.55),
-    new THREE.Vector3(0.1, 2.7, 0.85),
-    new THREE.Vector3(1.2, 2.25, 0.55),
-    new THREE.Vector3(2.1, 1.45, 0.05),
+    new THREE.Vector3(-2.4, 1.85, 0.15),
+    new THREE.Vector3(-1.2, 2.65, 0.55),
+    new THREE.Vector3(0.15, 3.15, 0.95),
+    new THREE.Vector3(1.35, 2.55, 0.55),
+    new THREE.Vector3(2.25, 1.55, 0.05),
   ]);
 }
 
@@ -216,20 +216,20 @@ export class BreakWave {
 
   constructor() {
     const water = new THREE.MeshStandardMaterial({
-      color: 0x3f9aab,
-      roughness: 0.26,
-      metalness: 0.05,
+      color: 0x6fd0de,
+      roughness: 0.18,
+      metalness: 0.04,
       transparent: true,
-      opacity: 0.9,
-      emissive: 0x1a5560,
-      emissiveIntensity: 0.2,
+      opacity: 0.88,
+      emissive: 0x2a8ea0,
+      emissiveIntensity: 0.42,
       side: THREE.DoubleSide,
     });
     const foamMat = new THREE.MeshStandardMaterial({
-      color: 0xf4fdff,
-      roughness: 0.4,
-      emissive: 0xd5eef4,
-      emissiveIntensity: 0.32,
+      color: 0xffffff,
+      roughness: 0.35,
+      emissive: 0xe8f7fb,
+      emissiveIntensity: 0.55,
     });
     this.face = new THREE.Mesh(waveBodyGeometry(), water);
     this.face.position.z = -1.4;
@@ -238,18 +238,18 @@ export class BreakWave {
     this.lip.position.z = -1.4;
     this.crest = new THREE.Mesh(new THREE.SphereGeometry(0.62, 14, 10), foamMat);
     this.crest.scale.set(3.5, 0.72, 1.15);
-    this.crest.position.set(0.05, 2.45, -0.85);
+    this.crest.position.set(0.05, 2.85, -0.85);
     this.foamSheet = new THREE.Mesh(
       new THREE.SphereGeometry(1.15, 14, 10),
       new THREE.MeshBasicMaterial({
-        color: 0xe8f8fc,
+        color: 0xf7feff,
         transparent: true,
-        opacity: 0.55,
+        opacity: 0.38,
         depthWrite: false,
       }),
     );
-    this.foamSheet.scale.set(1.1, 0.28, 2.2);
-    this.foamSheet.position.set(0.55, 0.12, -1.2);
+    this.foamSheet.scale.set(1.35, 0.22, 2.4);
+    this.foamSheet.position.set(0.7, 0.1, -0.9);
     const n = 160;
     const pos = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
@@ -264,7 +264,7 @@ export class BreakWave {
       new THREE.PointsMaterial({
         color: 0xeaf9ff,
         map: waterSprite("rgba(255, 255, 255, 0.95)", "rgba(170, 220, 235, 0.5)"),
-        size: 0.32,
+        size: 0.46,
         transparent: true,
         opacity: 0,
         depthWrite: false,
@@ -286,8 +286,8 @@ export class BreakWave {
     this.group.visible = show;
     const strength = Math.max(sample.foam, sample.breaking ? 0.8 : 0);
     (this.spray.material as THREE.PointsMaterial).opacity = show ? 0.62 + strength * 0.3 : 0;
-    this.group.scale.setScalar(1.18 + strength * 0.22);
-    this.crest.position.y = 2.12 + Math.sin(time * 5.4) * 0.08;
+    this.group.scale.setScalar(1.42 + strength * 0.28);
+    this.crest.position.y = 2.72 + Math.sin(time * 5.4) * 0.08;
     this.lip.rotation.z = Math.sin(time * 1.5) * 0.04;
     const attr = this.spray.geometry.getAttribute("position") as THREE.BufferAttribute;
     for (let i = 0; i < attr.count; i++) {
