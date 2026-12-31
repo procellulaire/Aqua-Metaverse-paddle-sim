@@ -105,39 +105,41 @@ export class SpotSwitchPopup {
     const kindLabel = spot.track === "lake" ? "Lake Ontario wind swell" : "Ocean groundswell";
     this.root.innerHTML = `
       <div class="spot-switch-card panel">
-        <p class="muted">${kindLabel}</p>
-        <h2 id="spotSwitchTitle">Switch to ${spot.name}</h2>
-        <p>The session is paused. Load live conditions, or ride a verified past swell for this spot.</p>
-        <p class="muted">${spot.region}</p>
-        <button class="preset" type="button" data-switch-live>Load live data</button>
-        <h3>Notable past swells</h3>
-        ${
-          swells.length
-            ? swells
-                .map(
-                  (event) => `
-          <button class="preset swell-choice" type="button" data-swell="${event.id}">
-            <b>${event.date} · ${event.title}</b>
-            <small>${event.hsM.toFixed(2)} m · ${event.tpS.toFixed(1)} s · ${event.fromDeg.toFixed(0)}°${
-              event.reconstructed ? " · reconstructed" : ""
-            }</small>
-            <small>${event.heightNote}</small>
-          </button>`,
-                )
-                .join("")
-            : `<p class="muted">No verified past swell is listed for this spot.</p>`
-        }
-        <h3>Related videos</h3>
-        ${
-          videos.length
-            ? `<ul class="spot-switch-videos">${videos
-                .map(
-                  (video) =>
-                    `<li><a href="${video.url}" target="_blank" rel="noopener noreferrer">${video.title}</a><small>${video.channel}</small></li>`,
-                )
-                .join("")}</ul>`
-            : `<p class="muted">No verified related videos for this spot.</p>`
-        }
+        <div class="spot-switch-body">
+          <p class="muted">${kindLabel}</p>
+          <h2 id="spotSwitchTitle">Switch to ${spot.name}</h2>
+          <p>The session is paused. Load live conditions, or ride a verified past swell for this spot.</p>
+          <p class="muted">${spot.region}</p>
+          <button class="preset" type="button" data-switch-live>Load live data</button>
+          <h3>Notable past swells</h3>
+          ${
+            swells.length
+              ? swells
+                  .map(
+                    (event) => `
+            <button class="preset swell-choice" type="button" data-swell="${event.id}">
+              <b>${event.date} · ${event.title}</b>
+              <small>${event.hsM.toFixed(2)} m · ${event.tpS.toFixed(1)} s · ${event.fromDeg.toFixed(0)}°${
+                event.reconstructed ? " · reconstructed" : ""
+              }</small>
+              <small>${event.heightNote}</small>
+            </button>`,
+                  )
+                  .join("")
+              : `<p class="muted">No verified past swell is listed for this spot.</p>`
+          }
+          <h3>Related videos</h3>
+          ${
+            videos.length
+              ? `<ul class="spot-switch-videos">${videos
+                  .map(
+                    (video) =>
+                      `<li><a href="${video.url}" target="_blank" rel="noopener noreferrer">${video.title}</a><small>${video.channel}</small></li>`,
+                  )
+                  .join("")}</ul>`
+              : `<p class="muted">No verified related videos for this spot.</p>`
+          }
+        </div>
         <div class="spot-switch-actions">
           <p class="warn" id="spotSwitchError" ${error ? "" : "hidden"}>${error ?? ""}</p>
           <p class="muted" id="spotSwitchStatus"></p>
