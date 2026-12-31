@@ -26,6 +26,7 @@ export class SurfScene {
   mode: CameraMode = "follow";
   orbit = { theta: 0.9, phi: 1.18, radius: 28, target: new THREE.Vector3() };
   look = { yaw: 0, pitch: 0.16, distance: 9.2 };
+  wipe = 0;
   private depthTex: THREE.DataTexture | null = null;
   private heightAt: ((x: number, z: number) => number) | null = null;
   private waterLevel = 0;
@@ -290,6 +291,26 @@ export class SurfScene {
     this.surfer.visible = visibleRider;
   }
 
+  setRideLook(mode: "paddle" | "ride" | "wipeout", wipeTimer: number): void {
+    this.wipe = mode === "wipeout" ? Math.max(0.15, wipeTimer) : 0;
+    if (mode === "wipeout") {
+      const tumble = 1.2 - Math.min(1.2, wipeTimer);
+      this.surfer.rotation.set(0.9 + tumble * 0.4, 0.2, 1.15);
+      this.surfer.position.set(0.18, 0.02, 0.04);
+      this.surfer.scale.set(1, 0.86, 1);
+      return;
+    }
+    if (mode === "ride") {
+      this.surfer.rotation.set(-0.12, 0, 0);
+      this.surfer.position.set(0, 0.14, -0.08);
+      this.surfer.scale.set(1, 1.1, 1);
+      return;
+    }
+    this.surfer.rotation.set(0.28, 0, 0);
+    this.surfer.position.set(0, 0.03, 0.1);
+    this.surfer.scale.set(1, 0.9, 1);
+  }
+
   frameSpot(target: THREE.Vector3, beachFacingDeg: number): void {
     this.orbit.target.copy(target);
     this.look.yaw = 0;
@@ -328,23 +349,35 @@ export class SurfScene {
       this.camera.up.set(0, 1, 0);
     } else if (mode === "follow") {
       const yaw = heading + this.look.yaw;
-      const dist = this.look.distance;
-      const height = 2.4 + this.look.pitch * 6;
+      const portrait = typeof window !== "undefined" && window.innerWidth <= 980 && window.innerHeight > window.innerWidth;
+      const dist = this.look.distance + (portrait ? 1.4 : 0);
+      const height = 2.4 + this.look.pitch * 6 + (portrait ? 0.6 : 0);
       const desired = new THREE.Vector3(board.x - Math.sin(yaw) * dist, board.y + height, board.z + Math.cos(yaw) * dist);
       if (this.camera.position.distanceTo(desired) > 40) this.camera.position.copy(desired);
       else this.camera.position.lerp(desired, 0.16);
       this.liftCameraAboveGround(2.4);
-      this.camera.lookAt(board.x, board.y + 0.7, board.z);
+      this.camera.lookAt(board.x, board.y + (portrait ? 0.15 : 0.7), board.z);
+      this.applyWipeCamera();
     } else {
       const yaw = heading + this.look.yaw;
-      const eye = board.clone().add(new THREE.Vector3(Math.sin(yaw) * 0.15, 1.35, -Math.cos(yaw) * 0.15));
+      const eye = board.clone().add(new THREE.Vector3(-Math.sin(yaw) * 2.7, 1.48, Math.cos(yaw) * 2.7));
       this.camera.position.copy(eye);
+      this.liftCameraAboveGround(1.2);
       this.camera.lookAt(
-        board.x + Math.sin(yaw) * 12,
-        board.y + 0.55 + this.look.pitch * 4,
-        board.z - Math.cos(yaw) * 12,
+        board.x + Math.sin(yaw) * 3.6,
+        board.y + 0.42 + this.look.pitch * 1.8,
+        board.z - Math.cos(yaw) * 3.6,
       );
+      this.applyWipeCamera();
     }
+  }
+
+  private applyWipeCamera(): void {
+    if (this.wipe <= 0) return;
+    const shake = Math.min(0.55, this.wipe * 0.28);
+    this.camera.position.y -= 0.35 + shake;
+    this.camera.position.x += Math.sin(this.wipe * 18) * shake;
+    this.camera.rotateZ(Math.sin(this.wipe * 14) * 0.12);
   }
 
   private liftCameraAboveGround(clearance = 8): void {

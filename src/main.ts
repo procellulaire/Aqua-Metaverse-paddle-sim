@@ -41,6 +41,7 @@ import { buildTerrain, findLineup, loadBathy, type TerrainModel } from "./terrai
 import { assetUrl } from "./assetUrl";
 import { RideDashboard, renderProfile } from "./ui/dashboard";
 import { ControlCoach } from "./ui/controls";
+import { TAKEOFF_BUFFER_MS, TouchControls, takeoffActive, wantsTouchUi } from "./ui/touch";
 
 type Drive = "live" | "lakeClassic" | "oceanXL" | "tsunami" | "rogue";
 
@@ -103,7 +104,12 @@ app.innerHTML = `
       <div class="dock-actions">
         <button class="hud-chip" id="controlsBtn" type="button">Controls</button>
         <button class="hud-chip" id="optionsBtn" type="button">Play options</button>
+        <button class="hud-chip" id="dashBtn" type="button" hidden>Map</button>
+        <button class="hud-chip" id="viewBtn" type="button" hidden>View</button>
+        <button class="hud-chip" id="lineupBtn" type="button" hidden>Lineup</button>
       </div>
+      <div class="move-callout" id="moveCallout">idle</div>
+      <div class="dash-chip" id="dashChip">Map, radar, and wind</div>
       <div class="panel dashboard" id="dashboard">
         <div class="dash-card">
           <h2>Spot map</h2>
@@ -119,6 +125,21 @@ app.innerHTML = `
         </div>
       </div>
       <div class="ride-status" id="rideStatus">Paddle out</div>
+    </div>
+    <div class="touch-pad" id="touchPad" hidden>
+      <div class="touch-cluster touch-left">
+        <button type="button" data-hold="paddle" class="paddle-btn">Paddle</button>
+        <button type="button" data-hold="left">Left</button>
+        <button type="button" data-hold="right">Right</button>
+      </div>
+      <div class="touch-cluster touch-right">
+        <button type="button" data-hold="takeoff" class="popup-btn">Pop up</button>
+        <button type="button" data-hold="stall">Stall</button>
+        <button type="button" data-hold="pump">Pump</button>
+        <button type="button" data-hold="duck" id="duckBtn" hidden>Duck</button>
+        <button type="button" data-hold="cutback" id="cutBtn" hidden>Cutback</button>
+        <button type="button" id="touchLineup">Lineup</button>
+      </div>
     </div>
     <div class="panel controls-panel" id="controlsPanel" hidden></div>
     <div class="efin-hud panel" id="efinhud" hidden></div>
@@ -162,9 +183,13 @@ let trials: LayoutTrial[] = [];
 let profile: RiderProfile = emptyProfile();
 let dashboard: RideDashboard | null = null;
 let coach: ControlCoach | null = null;
+let touch: TouchControls | null = null;
 let rideAssist = true;
 let coachHints = true;
 let lineup = { x: 0, z: 80 };
+let takeoffUntil = 0;
+let touchUi = false;
+let lastHud = 0;
 const CAM_CYCLE: CameraMode[] = ["follow", "overhead", "fp", "orbit"];
 
 const honesty = document.querySelector("#honesty")!;
@@ -612,6 +637,36 @@ function bindUi(): void {
       t.closest("#optionsBtn")?.classList.toggle("active");
       return;
     }
+    if (t.closest("#dashBtn")) {
+      document.querySelector(".hud")?.classList.toggle("dash-open");
+      t.closest("#dashBtn")?.classList.toggle("active");
+      requestAnimationFrame(() => {
+        if (!dashboard || !terrain) return;
+        dashboard.drawMap(spot, terrain, rider.x, rider.z, rider.heading);
+        const sample = currentSample();
+        dashboard.drawRadar(
+          waves,
+          terrain,
+          rider.x,
+          rider.z,
+          rider.heading,
+          simTime,
+          sample?.fromDeg ?? spot.idealSwellFromDeg,
+          activePeriod(),
+          performance.now() + 200,
+        );
+        dashboard.drawFlag(sample?.windFrom ?? null, sample?.windKmh ?? null, performance.now());
+      });
+      return;
+    }
+    if (t.closest("#viewBtn")) {
+      cycleCamera();
+      return;
+    }
+    if (t.closest("#lineupBtn") || t.closest("#touchLineup")) {
+      resetLineup();
+      return;
+    }
     if (t.closest("#signIn")) {
       if (profile.signedIn) {
         localStorage.removeItem(TOKEN_KEY);
@@ -679,6 +734,7 @@ function bindUi(): void {
     if (e.key === " " || e.key.startsWith("Arrow") || e.key === "Tab") e.preventDefault();
     const key = e.key.toLowerCase();
     keys.add(key);
+    if (e.key === " " || key === " ") takeoffUntil = performance.now() + TAKEOFF_BUFFER_MS;
     if (["w", "a", "s", "d", " ", "shift", "control", "q", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key) || e.key === " ") {
       coach?.dismiss();
     }
@@ -739,23 +795,38 @@ function applyEfinInput(key: string, t: HTMLInputElement): void {
 }
 
 function currentThrottle(): number {
-  return Math.max(throttleSlider, keys.has("shift") ? 1 : 0);
+  return Math.max(throttleSlider, keys.has("shift") || touch?.held.has("pump") ? 1 : 0);
+}
+
+function syncTouchUi(): void {
+  touchUi = wantsTouchUi();
+  const hud = document.querySelector(".hud");
+  hud?.classList.toggle("touch-ui", touchUi);
+  touch?.setVisible(touchUi);
+  coach?.setScheme(touchUi ? "touch" : "keys");
+  const dashBtn = document.querySelector("#dashBtn") as HTMLElement | null;
+  const viewBtn = document.querySelector("#viewBtn") as HTMLElement | null;
+  const lineupBtn = document.querySelector("#lineupBtn") as HTMLElement | null;
+  if (dashBtn) dashBtn.hidden = window.innerWidth > 980;
+  if (viewBtn) viewBtn.hidden = true;
+  if (lineupBtn) lineupBtn.hidden = true;
 }
 
 function inputState(): InputState {
-  const left = keys.has("a") || keys.has("arrowleft");
-  const right = keys.has("d") || keys.has("arrowright");
+  const left = keys.has("a") || keys.has("arrowleft") || Boolean(touch?.held.has("left"));
+  const right = keys.has("d") || keys.has("arrowright") || Boolean(touch?.held.has("right"));
+  const now = performance.now();
   return {
-    paddle: keys.has("w") || keys.has("arrowup"),
+    paddle: keys.has("w") || keys.has("arrowup") || Boolean(touch?.held.has("paddle")),
     left,
     right,
-    takeoff: keys.has(" "),
-    brake: keys.has("s") || keys.has("arrowdown"),
+    takeoff: takeoffActive(keys.has(" "), takeoffUntil, now) || Boolean(touch?.takeoffHeld(now)),
+    brake: keys.has("s") || keys.has("arrowdown") || Boolean(touch?.held.has("stall")),
     throttle: currentThrottle(),
     steer: (right ? 1 : 0) - (left ? 1 : 0),
-    pump: keys.has("shift"),
-    duck: keys.has("control"),
-    cutback: keys.has("q"),
+    pump: keys.has("shift") || Boolean(touch?.held.has("pump")),
+    duck: keys.has("control") || Boolean(touch?.held.has("duck")),
+    cutback: keys.has("q") || Boolean(touch?.held.has("cutback")),
     assist: rideAssist,
   };
 }
@@ -786,7 +857,10 @@ function tick(now: number): void {
     const surf = sampleSurface(waves, terrain, rider.x, rider.z, simTime);
     const pitch = Math.atan(surf.dz) * 0.65;
     const roll = Math.atan(surf.dx) * 0.65;
-    scene.placeBoard(rider.x, surf.height + 0.08, rider.z, rider.heading, pitch, roll, scene.mode !== "fp");
+    scene.placeBoard(rider.x, surf.height + 0.08, rider.z, rider.heading, pitch, roll, true);
+    scene.setRideLook(rider.mode, rider.wipeTimer);
+    touch?.setContext({ foam: surf.foam, riding: rider.mode === "ride" });
+    document.querySelector(".hud")?.classList.toggle("wipeout", rider.mode === "wipeout");
     scene.setWaves(waves.waves, simTime);
     const wind = fromDirToTravel(sample?.windFrom ?? 270);
     const windMs = (sample?.windKmh ?? 8) / 3.6;
@@ -819,12 +893,22 @@ function tick(now: number): void {
       );
       dashboard.drawFlag(sample?.windFrom ?? null, sample?.windKmh ?? null, now);
     }
-    if (Math.floor(now / 250) !== Math.floor((now - dt * 1000) / 250)) {
+    if (now - lastHud >= 200) {
+      lastHud = now;
       renderConditions();
       renderEfinHud();
       $("rideStatus").textContent = coachHints
-        ? `${rider.move} · ${rider.speed.toFixed(1)} m/s · ${coachHint(rider, surf, rideAssist)}`
+        ? `${rider.move} · ${rider.speed.toFixed(1)} m/s · ${coachHint(rider, surf, rideAssist, touchUi)}`
         : `${rider.mode} · ${rider.speed.toFixed(1)} m/s`;
+      $("moveCallout").textContent = rider.mode === "wipeout" ? "wipeout" : rider.move;
+      const next = dashboard?.snapshot().nextEtaS;
+      const windKmh = sample?.windKmh;
+      $("dashChip").textContent =
+        next != null
+          ? `Next crest ${next.toFixed(1)} s · ${windKmh != null ? `${windKmh.toFixed(0)} km/h wind` : "wind —"}`
+          : windKmh != null
+            ? `Wind ${windKmh.toFixed(0)} km/h · open Map for radar`
+            : "Open Map for radar and wind";
       $("efinhud").hidden = !efin.enabled;
     }
   }
@@ -843,11 +927,20 @@ try {
   scene = new SurfScene(canvas);
   scene.mode = "follow";
   coach = new ControlCoach($("controlFlash"), $("controlsPanel"), $("controlsBtn"));
+  touch = new TouchControls($("touchPad"));
   dashboard = new RideDashboard(
     $("spotMap") as HTMLCanvasElement,
     $("waveRadar") as HTMLCanvasElement,
     $("windFlag") as HTMLCanvasElement,
   );
+  syncTouchUi();
+  window.addEventListener("resize", () => syncTouchUi());
+  window.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") {
+      touchUi = true;
+      syncTouchUi();
+    }
+  });
   scene.setBoard(board, null);
   void loadEfinPresets().then((file) => {
     efinFile = file;

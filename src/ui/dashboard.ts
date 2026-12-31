@@ -81,8 +81,8 @@ export function upcomingCrests(
 
 function fitCanvas(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const cssW = canvas.clientWidth || canvas.width;
-  const cssH = canvas.clientHeight || canvas.height;
+  const cssW = Math.max(1, canvas.clientWidth || canvas.width);
+  const cssH = Math.max(1, canvas.clientHeight || canvas.height);
   const w = Math.max(1, Math.round(cssW * dpr));
   const h = Math.max(1, Math.round(cssH * dpr));
   if (canvas.width !== w || canvas.height !== h) {
