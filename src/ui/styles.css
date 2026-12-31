@@ -464,7 +464,25 @@ select, input[type="number"] {
     bottom: calc(168px + var(--safe-bottom));
     gap: 6px;
   }
-  .hud.touch-ui .play-dock { bottom: calc(318px + var(--safe-bottom)); }
+  .hud.touch-ui .play-dock {
+    top: calc(118px + var(--safe-top));
+    bottom: auto;
+    left: calc(8px + var(--safe-left));
+    right: auto;
+    width: min(220px, calc(100% - 150px));
+  }
+  .hud.touch-ui .dock-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .hud.touch-ui .dock-actions .hud-chip {
+    flex: none;
+    width: 100%;
+    min-height: 40px;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
   .hud.touch-ui .move-callout { display: none; }
   .dock-actions { flex-wrap: nowrap; }
   .dock-actions .hud-chip { flex: 1 1 0; padding: 8px 8px; }
@@ -482,7 +500,7 @@ select, input[type="number"] {
   .hud.options-open .left { max-height: min(34vh, 280px); }
   .hud.options-open .right { bottom: calc(64px + var(--safe-bottom)); max-height: min(34vh, 280px); }
   .wind-flag {
-    top: calc(156px + var(--safe-top));
+    top: calc(168px + var(--safe-top));
     right: calc(8px + var(--safe-right));
     width: 118px;
   }

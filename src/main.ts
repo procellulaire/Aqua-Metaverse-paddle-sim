@@ -1042,7 +1042,7 @@ function tick(now: number): void {
     const surf = sampleSurface(waves, terrain, rider.x, rider.z, simTime);
     const pitch = Math.atan(surf.dz) * 0.65;
     const roll = Math.atan(surf.dx) * 0.65;
-    const sit = board.volumeL >= 120 ? 0.18 : 0.08;
+    const sit = board.volumeL >= 120 ? 0.24 : 0.1;
     scene.placeBoard(rider.x, surf.height + sit, rider.z, rider.heading, pitch, roll, true);
     scene.setRideLook(rider.mode, rider.wipeTimer);
     scene.updateCreature(dt, {
@@ -1051,7 +1051,7 @@ function tick(now: number): void {
       strokeActive: strokeSample.active && rider.mode === "paddle",
       side: strokeSample.side,
     });
-    const brk = scene.updateFx(dt, waves, terrain, rider.x, rider.z, simTime, sample?.fromDeg ?? spot.idealSwellFromDeg);
+    const brk = scene.updateFx(dt, waves, terrain, rider.x, rider.z, simTime, sample?.fromDeg ?? spot.idealSwellFromDeg, rider.heading);
     audio?.setWaveBreak(brk.breaking, Math.max(brk.foam, brk.height));
     touch?.setContext({ foam: surf.foam, riding: rider.mode === "ride" });
     document.querySelector(".hud")?.classList.toggle("wipeout", rider.mode === "wipeout");

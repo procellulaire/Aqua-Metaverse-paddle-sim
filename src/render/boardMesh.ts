@@ -166,7 +166,7 @@ export function buildBoardMesh(shape: BoardShape, efin?: EfinConfig | null): THR
 
   const deckMat = new THREE.MeshPhysicalMaterial({
     map: boardDeckTexture(),
-    color: 0xf3eee4,
+    color: 0xfff6e4,
     roughness: 0.38,
     metalness: 0.02,
     clearcoat: 0.55,
@@ -191,8 +191,10 @@ export function buildBoardMesh(shape: BoardShape, efin?: EfinConfig | null): THR
   for (const mesh of [deck, bottom, rails]) {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    mesh.renderOrder = 2;
     group.add(mesh);
   }
+  group.renderOrder = 2;
 
   const finMat = new THREE.MeshPhysicalMaterial({ color: 0x1b1f24, roughness: 0.35, clearcoat: 0.3 });
   const efinMat = new THREE.MeshPhysicalMaterial({ color: 0x2f6f78, roughness: 0.28, metalness: 0.35, clearcoat: 0.4 });

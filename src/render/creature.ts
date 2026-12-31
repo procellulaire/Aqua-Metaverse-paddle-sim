@@ -61,7 +61,9 @@ export class CreatureAvatar {
           boneCount = Math.max(boneCount, mesh.skeleton.bones.length);
           tintCreature(mesh);
         } else if ((obj as THREE.Mesh).isMesh) {
-          (obj as THREE.Mesh).castShadow = true;
+          const meshObj = obj as THREE.Mesh;
+          meshObj.castShadow = true;
+          tintCreature(meshObj);
           if (/paddle|shaft|blade|tgrip/i.test(obj.name)) obj.visible = false;
         }
       });
@@ -86,6 +88,7 @@ export class CreatureAvatar {
       this.bones = boneCount;
       this.triangles = countTriangles(cloned);
       this.alignToNose();
+      this.group.scale.setScalar(1.32);
       this.mixer.update(0);
       return true;
     } catch (err) {
@@ -224,9 +227,23 @@ function tintCreature(mesh: THREE.Mesh): void {
   for (const mat of mats) {
     const std = mat as THREE.MeshStandardMaterial;
     if (!std?.name) continue;
-    if (std.name === "Dorsal") std.color.set("#2c5560");
-    if (std.name === "Belly") std.color.set("#d5e0d4");
-    std.roughness = 0.48;
+    if (std.name === "Dorsal") {
+      std.color.set("#b7ece6");
+      std.emissive = new THREE.Color("#6fb8b2");
+      std.emissiveIntensity = 0.55;
+    }
+    if (std.name === "Belly") {
+      std.color.set("#f4f7ea");
+      std.emissive = new THREE.Color("#c5d0b4");
+      std.emissiveIntensity = 0.22;
+    }
+    if (std.name === "EyeGlow") {
+      std.color.set("#fff3a0");
+      std.emissive = new THREE.Color("#ffd84a");
+      std.emissiveIntensity = 1.15;
+    }
+    std.roughness = 0.38;
+    std.metalness = 0.02;
   }
 }
 

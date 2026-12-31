@@ -84,26 +84,28 @@ def build_body() -> bpy.types.Object:
     # so we author the creature facing -Y in Blender so it faces +Z after load.
     parts: list[bpy.types.Object] = []
 
-    pelvis = add_uv_sphere("pelvis", (0, 0.02, 0.92), (0.16, 0.13, 0.11), 18, 12)
-    torso = add_uv_sphere("torso", (0, 0.03, 1.18), (0.17, 0.13, 0.22), 18, 12)
-    chest = add_uv_sphere("chest", (0, 0.05, 1.38), (0.18, 0.13, 0.14), 18, 12)
-    neck = add_cyl("neck", (0, 0.08, 1.54), (0.055, 0.055, 0.08), verts=12)
-    head = add_uv_sphere("head", (0, 0.12, 1.68), (0.12, 0.13, 0.11), 18, 12)
-    snout = add_cone("snout", (0, 0.30, 1.64), (0.07, 0.07, 0.16), rot=(math.radians(90), 0, 0), verts=12)
-    jaw = add_uv_sphere("jawmesh", (0, 0.22, 1.58), (0.07, 0.10, 0.04), 12, 8)
-    brow = add_uv_sphere("brow", (0, 0.16, 1.76), (0.11, 0.08, 0.04), 12, 8)
+    pelvis = add_uv_sphere("pelvis", (0, 0.02, 0.92), (0.17, 0.14, 0.12), 18, 12)
+    torso = add_uv_sphere("torso", (0, 0.03, 1.18), (0.18, 0.14, 0.23), 18, 12)
+    chest = add_uv_sphere("chest", (0, 0.05, 1.38), (0.19, 0.14, 0.15), 18, 12)
+    neck = add_cyl("neck", (0, 0.08, 1.54), (0.06, 0.06, 0.09), verts=12)
+    head = add_uv_sphere("head", (0, 0.12, 1.68), (0.14, 0.15, 0.13), 18, 12)
+    snout = add_cone("snout", (0, 0.52, 1.62), (0.12, 0.12, 0.36), rot=(math.radians(90), 0, 0), verts=14)
+    jaw = add_uv_sphere("jawmesh", (0, 0.34, 1.54), (0.09, 0.18, 0.055), 12, 8)
+    brow = add_uv_sphere("brow", (0, 0.16, 1.80), (0.13, 0.10, 0.05), 12, 8)
     parts += [pelvis, torso, chest, neck, head, snout, jaw, brow]
 
-    dorsal = add_cone("dorsal", (0, -0.02, 1.52), (0.035, 0.09, 0.16), rot=(math.radians(-18), 0, 0), verts=8)
-    ridge = add_uv_sphere("ridge", (0, -0.04, 1.32), (0.04, 0.08, 0.18), 10, 8)
-    parts += [dorsal, ridge]
+    dorsal = add_cone("dorsal", (0, -0.08, 1.74), (0.07, 0.20, 0.42), rot=(math.radians(-16), 0, 0), verts=8)
+    ridge = add_uv_sphere("ridge", (0, -0.08, 1.36), (0.06, 0.12, 0.26), 10, 8)
+    fin_l = add_cone("sidefinL", (0.24, -0.02, 1.28), (0.05, 0.12, 0.20), rot=(0, math.radians(72), 0), verts=8)
+    fin_r = add_cone("sidefinR", (-0.24, -0.02, 1.28), (0.05, 0.12, 0.20), rot=(0, math.radians(-72), 0), verts=8)
+    parts += [dorsal, ridge, fin_l, fin_r]
 
     tail_pts = [
         ((0, -0.16, 0.88), (0.07, 0.10, 0.07)),
         ((0, -0.30, 0.78), (0.055, 0.10, 0.055)),
         ((0, -0.44, 0.70), (0.04, 0.09, 0.04)),
         ((0, -0.58, 0.64), (0.028, 0.08, 0.03)),
-        ((0, -0.72, 0.60), (0.05, 0.03, 0.08)),
+        ((0, -0.78, 0.58), (0.12, 0.05, 0.20)),
     ]
     for i, (loc, scale) in enumerate(tail_pts):
         parts.append(add_uv_sphere(f"tail{i}", loc, scale, 12, 8))
@@ -120,27 +122,24 @@ def build_body() -> bpy.types.Object:
         parts.append(add_cone(f"toe{side}", (sx * 0.11, 0.22, 0.07), (0.03, 0.03, 0.05), rot=(math.radians(90), 0, 0), verts=8))
 
     body = join_meshes("CreatureBody", parts)
-    body.data.materials.append(mat("Dorsal", (0.10, 0.16, 0.18), 0.42))
-    body.data.materials.append(mat("Belly", (0.62, 0.70, 0.66), 0.5))
-    # Simple vertex colors by height / facing so the mix reads at Follow distance.
+    body.data.materials.append(mat("Dorsal", (0.48, 0.78, 0.76), 0.34))
+    body.data.materials.append(mat("Belly", (0.94, 0.96, 0.88), 0.40))
     mesh = body.data
-    if not mesh.vertex_colors:
-        mesh.vertex_colors.new(name="Col")
-    # Use a second material slot via a mask: paint faces.
     for poly in mesh.polygons:
         c = body.matrix_world @ poly.center
-        poly.material_index = 1 if c.z < 1.15 and c.y > -0.05 else 0
+        belly = (c.z < 1.22 and c.y > -0.08) or (c.y > 0.20 and c.z > 1.42)
+        poly.material_index = 1 if belly else 0
     return body
 
 
 def build_eyes() -> list[bpy.types.Object]:
     eyes = []
-    glow = mat("EyeGlow", (0.95, 0.82, 0.18), 0.18)
-    pupil = mat("Pupil", (0.04, 0.05, 0.06), 0.25)
+    glow = mat("EyeGlow", (1.0, 0.86, 0.12), 0.12)
+    pupil = mat("Pupil", (0.05, 0.06, 0.07), 0.2)
     for side, sx in (("L", 1.0), ("R", -1.0)):
-        eye = add_uv_sphere(f"Eye{side}", (sx * 0.07, 0.20, 1.70), (0.038, 0.032, 0.038), 12, 8)
+        eye = add_uv_sphere(f"Eye{side}", (sx * 0.09, 0.24, 1.72), (0.072, 0.060, 0.072), 12, 8)
         eye.data.materials.append(glow)
-        p = add_uv_sphere(f"Pupil{side}", (sx * 0.07, 0.228, 1.70), (0.016, 0.012, 0.02), 10, 8)
+        p = add_uv_sphere(f"Pupil{side}", (sx * 0.09, 0.285, 1.72), (0.028, 0.018, 0.034), 10, 8)
         p.data.materials.append(pupil)
         eyes += [eye, p]
     return eyes
