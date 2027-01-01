@@ -1,10 +1,11 @@
 export type ControlScheme = "keys" | "touch";
 
 export const KEY_CONTROL_ROWS: { keys: string; action: string }[] = [
-  { keys: "W / ↑", action: "Paddle" },
+  { keys: "W / ↑", action: "Hold to paddle" },
+  { keys: "Space / click", action: "Paddle stroke" },
   { keys: "A D / ← →", action: "Turn and trim" },
   { keys: "S / ↓", action: "Stall" },
-  { keys: "Space", action: "Pop up" },
+  { keys: "Enter", action: "Pop up when the face stands up" },
   { keys: "Shift", action: "Pump, or throttle with power on" },
   { keys: "Ctrl", action: "Duck dive" },
   { keys: "Q", action: "Cutback" },
@@ -16,7 +17,7 @@ export const KEY_CONTROL_ROWS: { keys: string; action: string }[] = [
 ];
 
 export const TOUCH_CONTROL_ROWS: { keys: string; action: string }[] = [
-  { keys: "Paddle", action: "Hold to paddle" },
+  { keys: "Paddle", action: "Tap or hold to stroke" },
   { keys: "Left / Right", action: "Turn and trim" },
   { keys: "Pop up", action: "Tap or hold to take off" },
   { keys: "Stall", action: "Slow for the pocket" },

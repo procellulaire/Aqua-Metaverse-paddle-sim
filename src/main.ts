@@ -42,6 +42,8 @@ import { assetUrl } from "./assetUrl";
 import { RideDashboard, renderProfile } from "./ui/dashboard";
 import { ControlCoach } from "./ui/controls";
 import { TAKEOFF_BUFFER_MS, TouchControls, takeoffActive, wantsTouchUi } from "./ui/touch";
+import { GameAudio } from "./audio/gameAudio";
+import { StrokeClock, strokeDrive } from "./sim/stroke";
 import { type HistoricalSwell } from "./data/historicalSwells";
 import { SpotSwitchPopup } from "./ui/spotSwitchPopup";
 
@@ -109,6 +111,7 @@ app.innerHTML = `
         <button class="hud-chip" id="dashBtn" type="button" hidden>Map</button>
         <button class="hud-chip" id="viewBtn" type="button" hidden>View</button>
         <button class="hud-chip" id="lineupBtn" type="button" hidden>Lineup</button>
+        <button class="hud-chip" id="muteBtn" type="button" aria-pressed="false">Mute</button>
       </div>
       <div class="move-callout" id="moveCallout">idle</div>
       <div class="dash-chip" id="dashChip">Map and radar</div>
@@ -173,7 +176,7 @@ let gamePaused = false;
 let switchPopup: SpotSwitchPopup | null = null;
 let pendingSwitch: Spot | null = null;
 let pendingHistorical: HistoricalSwell | null = null;
-let board: BoardShape = cloneBoard(PRESETS.lakeEgg);
+let board: BoardShape = cloneBoard(PRESETS.lakeSup);
 let rider: RiderState = createRider(0, 80, 0);
 let waves: WaveField = emptyWaveField();
 let simTime = 0;
@@ -197,6 +200,12 @@ let lineup = { x: 0, z: 80 };
 let takeoffUntil = 0;
 let touchUi = false;
 let lastHud = 0;
+const stroke = new StrokeClock();
+let strokeSample = stroke.sample();
+let holdStrokeAt = 0;
+let audio: GameAudio | null = null;
+let pointerDown: { x: number; y: number; id: number } | null = null;
+let lastStrokeRequest = 0;
 const CAM_CYCLE: CameraMode[] = ["follow", "overhead", "fp", "orbit"];
 
 const honesty = document.querySelector("#honesty")!;
@@ -530,6 +539,13 @@ function activePeriod(): number {
   return currentSample()?.tp ?? (spot.track === "lake" ? 4 : 12);
 }
 
+function activeFromDeg(sample: HourSample | null): number {
+  if (drive === "lakeClassic") return 225;
+  if (drive === "oceanXL") return 310;
+  if (drive === "historical" && historical) return historical.fromDeg;
+  return sample?.fromDeg ?? spot.idealSwellFromDeg;
+}
+
 function renderEfinHud(): void {
   const depth = terrain ? terrain.sampleDepth(rider.x, rider.z) : 2.5;
   const period = activePeriod();
@@ -630,7 +646,7 @@ async function loadSpot(
   rider = createRider(lineup.x, lineup.z, (spot.beachFacingDeg + 180) % 360);
   scene.frameSpot(new THREE.Vector3(lineup.x, 1.5, lineup.z), spot.beachFacingDeg);
   if (spot.track === "lake" && board.name === PRESETS.gun.name) {
-    board = cloneBoard(PRESETS.lakeEgg);
+    board = cloneBoard(PRESETS.lakeSup);
     refreshBoardMesh();
     renderPresets();
     renderEditor();
@@ -797,6 +813,15 @@ function bindUi(): void {
       resetLineup();
       return;
     }
+    if (t.closest("#muteBtn")) {
+      void unlockAudio();
+      const muted = audio?.toggleMute() ?? false;
+      const btn = $("muteBtn");
+      btn.textContent = muted ? "Unmute" : "Mute";
+      btn.setAttribute("aria-pressed", muted ? "true" : "false");
+      btn.classList.toggle("active", muted);
+      return;
+    }
     if (t.closest("#signIn")) {
       if (profile.signedIn) {
         localStorage.removeItem(TOKEN_KEY);
@@ -864,7 +889,8 @@ function bindUi(): void {
     if (e.key === " " || e.key.startsWith("Arrow") || e.key === "Tab") e.preventDefault();
     const key = e.key.toLowerCase();
     keys.add(key);
-    if (e.key === " " || key === " ") takeoffUntil = performance.now() + TAKEOFF_BUFFER_MS;
+    if ((e.key === " " || key === " ") && !e.repeat) requestStroke("space");
+    if (e.key === "Enter" && !e.repeat) takeoffUntil = performance.now() + TAKEOFF_BUFFER_MS;
     if (["w", "a", "s", "d", " ", "shift", "control", "q", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key) || e.key === " ") {
       coach?.dismiss();
     }
@@ -889,6 +915,30 @@ function cycleCamera(): void {
 function resetLineup(): void {
   rider = createRider(lineup.x, lineup.z, (spot.beachFacingDeg + 180) % 360);
   scene.frameSpot(new THREE.Vector3(lineup.x, 1.5, lineup.z), spot.beachFacingDeg);
+}
+
+async function unlockAudio(): Promise<void> {
+  await audio?.unlock();
+}
+
+function requestStroke(source: "space" | "click" | "touch" | "hold"): void {
+  if (gamePaused) return;
+  const now = performance.now();
+  if (source !== "hold" && now - lastStrokeRequest < 90) return;
+  lastStrokeRequest = now;
+  void unlockAudio();
+  if (keys.has("a") || keys.has("arrowleft") || touch?.held.has("left")) stroke.setSide(-1);
+  else if (keys.has("d") || keys.has("arrowright") || touch?.held.has("right")) stroke.setSide(1);
+  stroke.request();
+}
+
+function maybeHoldStroke(now: number): void {
+  const holding = keys.has("w") || keys.has("arrowup") || Boolean(touch?.held.has("paddle"));
+  if (!holding) return;
+  if (!stroke.active && now >= holdStrokeAt) {
+    requestStroke("hold");
+    holdStrokeAt = now + 80;
+  }
 }
 
 function applyEfinInput(key: string, t: HTMLInputElement): void {
@@ -947,10 +997,10 @@ function inputState(): InputState {
   const right = keys.has("d") || keys.has("arrowright") || Boolean(touch?.held.has("right"));
   const now = performance.now();
   return {
-    paddle: keys.has("w") || keys.has("arrowup") || Boolean(touch?.held.has("paddle")),
+    paddle: keys.has("w") || keys.has("arrowup") || Boolean(touch?.held.has("paddle")) || stroke.active,
     left,
     right,
-    takeoff: takeoffActive(keys.has(" "), takeoffUntil, now) || Boolean(touch?.takeoffHeld(now)),
+    takeoff: takeoffActive(keys.has("enter"), takeoffUntil, now) || Boolean(touch?.takeoffHeld(now)),
     brake: keys.has("s") || keys.has("arrowdown") || Boolean(touch?.held.has("stall")),
     throttle: currentThrottle(),
     steer: (right ? 1 : 0) - (left ? 1 : 0),
@@ -958,6 +1008,7 @@ function inputState(): InputState {
     duck: keys.has("control") || Boolean(touch?.held.has("duck")),
     cutback: keys.has("q") || Boolean(touch?.held.has("cutback")),
     assist: rideAssist,
+    strokePulse: strokeDrive(strokeSample, keys.has("w") || keys.has("arrowup") || Boolean(touch?.held.has("paddle"))),
   };
 }
 
@@ -972,6 +1023,12 @@ function tick(now: number): void {
   simTime += dt;
   const sample = currentSample();
   if (terrain) {
+    maybeHoldStroke(now);
+    strokeSample = stroke.update(dt);
+    if (strokeSample.splash) {
+      scene.burstSplash(strokeSample.side);
+      audio?.playPaddle();
+    }
     const input = inputState();
     const hydroPreview = currentHydro();
     const stepped = stepPropulsion(efin, battery, input.throttle, input.steer, hydroPreview.widthM, dt, efinFile);
@@ -992,8 +1049,17 @@ function tick(now: number): void {
     const surf = sampleSurface(waves, terrain, rider.x, rider.z, simTime);
     const pitch = Math.atan(surf.dz) * 0.65;
     const roll = Math.atan(surf.dx) * 0.65;
-    scene.placeBoard(rider.x, surf.height + 0.08, rider.z, rider.heading, pitch, roll, true);
+    const sit = board.volumeL >= 120 ? 0.24 : 0.1;
+    scene.placeBoard(rider.x, surf.height + sit, rider.z, rider.heading, pitch, roll, true);
     scene.setRideLook(rider.mode, rider.wipeTimer);
+    scene.updateCreature(dt, {
+      mode: rider.mode,
+      strokePhase: strokeSample.phase,
+      strokeActive: strokeSample.active && rider.mode === "paddle",
+      side: strokeSample.side,
+    });
+    const brk = scene.updateFx(dt, waves, terrain, rider.x, rider.z, simTime, activeFromDeg(sample), rider.heading);
+    audio?.setWaveBreak(brk.breaking, Math.max(brk.foam, brk.height));
     touch?.setContext({ foam: surf.foam, riding: rider.mode === "ride" });
     document.querySelector(".hud")?.classList.toggle("wipeout", rider.mode === "wipeout");
     scene.setWaves(waves.waves, simTime);
@@ -1078,6 +1144,27 @@ try {
     }
   });
   scene.setBoard(board, null);
+  audio = new GameAudio();
+  audio.attach(scene.camera, scene.breakWave.group);
+  void scene.loadCreature(assetUrl("models/creature.glb"));
+  canvas.addEventListener("pointerdown", (e) => {
+    pointerDown = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    void unlockAudio();
+  });
+  canvas.addEventListener("pointerup", (e) => {
+    if (!pointerDown || pointerDown.id !== e.pointerId) return;
+    const dist = Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y);
+    pointerDown = null;
+    if (dist < 8 && !gamePaused) requestStroke("click");
+  });
+  window.addEventListener("keydown", () => {
+    void unlockAudio();
+  });
+  $("touchPad").addEventListener("pointerdown", (e) => {
+    const btn = (e.target as HTMLElement).closest("[data-hold='paddle']");
+    if (btn) requestStroke("touch");
+    void unlockAudio();
+  });
   void loadEfinPresets().then((file) => {
     efinFile = file;
     PRESETS.lakeSup = { ...file.lakeSup };
@@ -1122,7 +1209,18 @@ try {
       paused: gamePaused,
       historical: historical?.id ?? null,
       popup: switchPopup?.snapshot() ?? null,
+      strokes: stroke.strokes,
+      splash: scene.splash.visible,
+      breakVisible: scene.breakWave.group.visible,
+      breakFoam: scene.lastBreak?.foam ?? 0,
+      breakX: scene.breakWave.group.position.x,
+      breakZ: scene.breakWave.group.position.z,
+      breakY: scene.breakWave.group.position.y,
+      creature: scene.creature.snapshot(),
+      audio: audio?.snapshot() ?? null,
     }),
+    stroke: () => requestStroke("click"),
+    mute: () => audio?.toggleMute() ?? false,
     selectPreset: (id: string) => {
       const btn = document.querySelector(`[data-preset="${id}"]`) as HTMLButtonElement | null;
       btn?.click();
