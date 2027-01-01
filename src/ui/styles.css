@@ -531,9 +531,10 @@ body:has(.control-flash.show) .ride-status { display: none; }
   }
   .ride-status {
     left: calc(8px + var(--safe-left));
-    right: calc(8px + var(--safe-right));
-    bottom: calc(252px + var(--safe-bottom));
+    right: auto;
+    bottom: calc(292px + var(--safe-bottom));
     transform: none;
+    width: min(220px, calc(100% - 188px));
     max-width: none;
   }
   .dash-chip { display: none; }
@@ -571,8 +572,8 @@ body:has(.control-flash.show) .ride-status { display: none; }
   }
   .control-flash {
     top: auto;
-    bottom: calc(248px + var(--safe-bottom));
-    width: min(320px, calc(100% - 24px));
+    bottom: calc(292px + var(--safe-bottom));
+    width: min(300px, calc(100% - 24px));
   }
   .topbar { padding: 8px 10px; }
   .session-readout { width: auto; order: 0; margin-left: auto; }

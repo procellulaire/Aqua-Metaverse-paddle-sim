@@ -825,6 +825,7 @@ function bindUi(): void {
       applyDrive(currentSample());
       renderConditions();
       coach?.dismiss();
+      (t.closest("#swellBtn") as HTMLElement | null)?.blur();
       return;
     }
     if (t.closest("#muteBtn")) {
@@ -900,10 +901,13 @@ function bindUi(): void {
     renderConditions();
   });
   window.addEventListener("keydown", (e) => {
-    if (e.key === " " || e.key.startsWith("Arrow") || e.key === "Tab") e.preventDefault();
+    if (e.key === " " || e.key === "Enter" || e.key.startsWith("Arrow") || e.key === "Tab") e.preventDefault();
     const key = e.key.toLowerCase();
     keys.add(key);
-    if ((e.key === " " || key === " ") && !e.repeat) requestStroke("space");
+    if ((e.key === " " || key === " ") && !e.repeat) {
+      requestStroke("space");
+      takeoffUntil = performance.now() + TAKEOFF_BUFFER_MS;
+    }
     if (e.key === "Enter" && !e.repeat) takeoffUntil = performance.now() + TAKEOFF_BUFFER_MS;
     if (["w", "a", "s", "d", " ", "shift", "control", "q", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key) || e.key === " ") {
       coach?.dismiss();

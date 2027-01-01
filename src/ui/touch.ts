@@ -1,6 +1,6 @@
 export type TouchAction = "paddle" | "left" | "right" | "takeoff" | "stall" | "pump" | "duck" | "cutback";
 
-export const TAKEOFF_BUFFER_MS = 240;
+export const TAKEOFF_BUFFER_MS = 900;
 
 export function wantsTouchUi(
   width = typeof window === "undefined" ? 1280 : window.innerWidth,

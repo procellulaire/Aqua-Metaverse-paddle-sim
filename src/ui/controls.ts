@@ -2,7 +2,7 @@ export type ControlScheme = "keys" | "touch";
 
 export const KEY_CONTROL_ROWS: { keys: string; action: string }[] = [
   { keys: "W / ↑", action: "Hold to paddle" },
-  { keys: "Space / click", action: "Paddle stroke" },
+  { keys: "Space / click", action: "Paddle stroke, then pop up on the face" },
   { keys: "A D / ← →", action: "Turn and trim" },
   { keys: "S / ↓", action: "Stall" },
   { keys: "Enter", action: "Pop up when the face stands up" },
@@ -74,7 +74,7 @@ export class ControlCoach {
     const detail =
       this.scheme === "touch"
         ? "Left and Right steer. Pop up when the face stands up."
-        : "A and D steer. Enter pops up when the face stands up.";
+        : "A and D steer. Space or Enter pops up when the face stands up.";
     this.flash.innerHTML = `<p class="coach-kicker">Paddle out</p><h2>${title}</h2><p>${detail}</p>`;
     this.panel.innerHTML = `<h2>Controls</h2>${controlsMarkup(this.scheme)}`;
   }

@@ -437,13 +437,13 @@ export class SurfScene {
     } else if (mode === "follow") {
       const yaw = heading + this.look.yaw + 0.92;
       const portrait = typeof window !== "undefined" && window.innerWidth <= 980 && window.innerHeight > window.innerWidth;
-      const dist = this.look.distance + (portrait ? 0.35 : 0);
-      const height = 1.55 + this.look.pitch * 4.4 + (portrait ? 0.15 : 0);
+      const dist = this.look.distance + (portrait ? -0.85 : 0);
+      const height = 1.55 + this.look.pitch * 4.4 + (portrait ? -0.08 : 0);
       const desired = new THREE.Vector3(board.x - Math.sin(yaw) * dist, board.y + height, board.z + Math.cos(yaw) * dist);
-      if (this.camera.position.distanceTo(desired) > 40) this.camera.position.copy(desired);
-      else this.camera.position.lerp(desired, 0.16);
+      if (this.camera.position.distanceTo(desired) > 12) this.camera.position.copy(desired);
+      else this.camera.position.lerp(desired, 0.22);
       this.liftCameraAboveGround(2.1);
-      this.camera.lookAt(board.x, board.y + (portrait ? 0.95 : 1.05), board.z);
+      this.camera.lookAt(board.x, board.y + (portrait ? 0.82 : 1.05), board.z);
       this.applyWipeCamera();
     } else {
       const yaw = heading + this.look.yaw;

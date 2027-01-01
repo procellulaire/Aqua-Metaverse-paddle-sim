@@ -111,9 +111,9 @@ void main() {
   float spec = pow(max(dot(reflect(-uSunDir, N), V), 0.0), 48.0);
   float lighting = 0.38 + 0.62 * max(dot(N, normalize(uSunDir)), 0.0);
   vec3 col = mix(water, uSky, fres * 0.58) * lighting;
-  float crest = clamp(vHeight * 1.15 + 0.22, 0.0, 1.0);
-  col *= mix(0.62, 1.32, crest);
-  col += vec3(0.04, 0.07, 0.08) * crest;
+  float crest = clamp(vHeight * 1.45 + 0.18, 0.0, 1.0);
+  col *= mix(0.52, 1.42, crest);
+  col += vec3(0.05, 0.09, 0.1) * crest;
   col += spec * vec3(1.0, 0.96, 0.88) * 0.85;
   col = mix(col, vec3(0.94, 0.97, 0.98), clamp(vFoam * 1.2, 0.0, 1.0));
   col += vec3(0.08, 0.1, 0.1) * vFoam;
