@@ -32,7 +32,7 @@ export class SurfScene {
   fill: THREE.DirectionalLight;
   mode: CameraMode = "follow";
   orbit = { theta: 0.9, phi: 1.18, radius: 28, target: new THREE.Vector3() };
-  look = { yaw: 0, pitch: 0.16, distance: 9.2 };
+  look = { yaw: 0, pitch: 0.08, distance: 5.7 };
   wipe = 0;
   private depthTex: THREE.DataTexture | null = null;
   private heightAt: ((x: number, z: number) => number) | null = null;
@@ -401,8 +401,8 @@ export class SurfScene {
   frameSpot(target: THREE.Vector3, beachFacingDeg: number): void {
     this.orbit.target.copy(target);
     this.look.yaw = 0;
-    this.look.pitch = 0.16;
-    this.look.distance = 9.2;
+    this.look.pitch = 0.08;
+    this.look.distance = 5.7;
     // Sit on the water side of the lineup, looking back toward the beach.
     const face = (beachFacingDeg * Math.PI) / 180;
     this.orbit.theta = Math.atan2(Math.sin(face), -Math.cos(face));
@@ -435,15 +435,15 @@ export class SurfScene {
       this.camera.lookAt(board.x, board.y, board.z);
       this.camera.up.set(0, 1, 0);
     } else if (mode === "follow") {
-      const yaw = heading + this.look.yaw + 0.46;
+      const yaw = heading + this.look.yaw + 0.92;
       const portrait = typeof window !== "undefined" && window.innerWidth <= 980 && window.innerHeight > window.innerWidth;
-      const dist = this.look.distance + (portrait ? 1.4 : 0);
-      const height = 2.4 + this.look.pitch * 6 + (portrait ? 0.6 : 0);
+      const dist = this.look.distance + (portrait ? 0.35 : 0);
+      const height = 1.55 + this.look.pitch * 4.4 + (portrait ? 0.15 : 0);
       const desired = new THREE.Vector3(board.x - Math.sin(yaw) * dist, board.y + height, board.z + Math.cos(yaw) * dist);
       if (this.camera.position.distanceTo(desired) > 40) this.camera.position.copy(desired);
       else this.camera.position.lerp(desired, 0.16);
-      this.liftCameraAboveGround(2.4);
-      this.camera.lookAt(board.x, board.y + (portrait ? 0.7 : 0.85), board.z);
+      this.liftCameraAboveGround(2.1);
+      this.camera.lookAt(board.x, board.y + (portrait ? 0.95 : 1.05), board.z);
       this.applyWipeCamera();
     } else {
       const yaw = heading + this.look.yaw;

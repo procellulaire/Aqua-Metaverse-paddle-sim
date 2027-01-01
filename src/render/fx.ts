@@ -73,7 +73,7 @@ export class SplashFx {
       new THREE.MeshBasicMaterial({
         color: 0xc8f3ff,
         transparent: true,
-        opacity: 0.5,
+        opacity: 0.28,
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
@@ -245,13 +245,13 @@ export class BreakWave {
 
   constructor() {
     const water = new THREE.MeshStandardMaterial({
-      color: 0x4ec4d4,
-      roughness: 0.18,
+      color: 0x2a7f8c,
+      roughness: 0.22,
       metalness: 0.04,
       transparent: true,
-      opacity: 0.96,
-      emissive: 0x2a8ea0,
-      emissiveIntensity: 0.38,
+      opacity: 0.94,
+      emissive: 0x145864,
+      emissiveIntensity: 0.12,
       side: THREE.DoubleSide,
     });
     const foamMat = new THREE.MeshStandardMaterial({

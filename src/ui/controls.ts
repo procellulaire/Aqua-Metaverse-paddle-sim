@@ -70,8 +70,12 @@ export class ControlCoach {
   }
 
   private render(): void {
-    const stay = this.scheme === "touch" ? "These stay under Controls." : "These stay under Controls.";
-    this.flash.innerHTML = `<h2>Controls</h2>${controlsMarkup(this.scheme)}<p>${stay}</p>`;
+    const title = this.scheme === "touch" ? "Tap Paddle" : "Hold W or press Space";
+    const detail =
+      this.scheme === "touch"
+        ? "Left and Right steer. Pop up when the face stands up."
+        : "A and D steer. Enter pops up when the face stands up.";
+    this.flash.innerHTML = `<p class="coach-kicker">Paddle out</p><h2>${title}</h2><p>${detail}</p>`;
     this.panel.innerHTML = `<h2>Controls</h2>${controlsMarkup(this.scheme)}`;
   }
 
@@ -80,7 +84,6 @@ export class ControlCoach {
     this.flashed = true;
     this.flash.hidden = false;
     this.flash.classList.add("show");
-    this.timer = window.setTimeout(() => this.dismiss(), this.scheme === "touch" ? 2800 : 3400);
   }
 
   dismiss(): void {

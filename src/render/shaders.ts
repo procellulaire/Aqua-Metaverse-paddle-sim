@@ -109,10 +109,13 @@ void main() {
   float shallow = clamp(1.0 - vDepth / 8.0, 0.0, 1.0);
   vec3 water = mix(uDeep, uShallow, shallow * 0.85);
   float spec = pow(max(dot(reflect(-uSunDir, N), V), 0.0), 48.0);
-  float lighting = 0.42 + 0.58 * max(dot(N, normalize(uSunDir)), 0.0);
-  vec3 col = mix(water, uSky, fres * 0.65) * lighting;
-  col += spec * vec3(1.0, 0.96, 0.88) * 0.7;
-  col = mix(col, vec3(0.94, 0.97, 0.98), clamp(vFoam * 1.15, 0.0, 1.0));
+  float lighting = 0.38 + 0.62 * max(dot(N, normalize(uSunDir)), 0.0);
+  vec3 col = mix(water, uSky, fres * 0.58) * lighting;
+  float crest = clamp(vHeight * 1.15 + 0.22, 0.0, 1.0);
+  col *= mix(0.62, 1.32, crest);
+  col += vec3(0.04, 0.07, 0.08) * crest;
+  col += spec * vec3(1.0, 0.96, 0.88) * 0.85;
+  col = mix(col, vec3(0.94, 0.97, 0.98), clamp(vFoam * 1.2, 0.0, 1.0));
   col += vec3(0.08, 0.1, 0.1) * vFoam;
   float alpha = mix(0.78, 0.94, fres);
   if (vDepth < 0.04) discard;

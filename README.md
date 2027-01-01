@@ -39,7 +39,7 @@ Vite serves the UI on port `5173` and proxies `/api` to the cache server on `878
 - Scrub hourly conditions from three past days through seven forecast days.
 - Drive the sea with live data or scenarios: classic southwest lake swell, XL groundswell, tsunami train, rogue set.
 - Edit board length, width, thickness, volume, rocker, rails, bottom, tail, fins, construction, and glass weight. Presets follow the Great Lakes design study: lake egg, lake fish, shortboard, longboard, gun, and a 10'3" lake SUP fish.
-- Watch the ride: Follow, Overhead, Cockpit, or Free. **W** paddle, **A/D** turn, **Space** takeoff, **Shift** pump or e-fin throttle, **S** stall, **Ctrl** duck dive, **Q** cutback, **R** lineup. On a phone, use the on-screen Paddle / Left / Right / Pop up / Stall / Pump buttons.
+- Watch the ride: Follow, Overhead, Cockpit, or Free. **W** paddle, **A/D** turn, **Space** paddle stroke, **Enter** pop up, **Shift** pump or e-fin throttle, **S** stall, **Ctrl** duck dive, **Q** cutback, **R** lineup. On a phone, use the on-screen Paddle / Left / Right / Pop up / Stall / Pump buttons. Session, map, radar, and wind stay available without covering the rider.
 - Fit 1–4 electric fins, a battery, and compare twin vs single vs quad layouts on the same southwest lake swell. Defaults are a twin Blue Robotics T200-class pair plus an unpowered centre tracking fin. A Bixpy K-1-class preset is also in `public/data/efin-presets.json`. Thruster numbers are adjustable estimates.
 
 ## Physics models

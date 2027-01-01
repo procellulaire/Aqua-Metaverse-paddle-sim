@@ -89,8 +89,8 @@ export function coachHint(rider: RiderState, surf: SurfaceSample, assist: boolea
       ? "Wave is lifting. Tap Paddle, then Pop up."
       : "Wave is lifting. Space, click, or W to paddle, then pop up.";
   }
-  if (touch) return assist ? "Tap Paddle to stroke. Drag the water to look." : "Tap Paddle to stroke, then Pop up when the face stands up.";
-  return assist ? "Space or click to paddle. Mouse looks around. V changes the view." : "Paddle with Space, click, or W. Pop up when the face stands up.";
+  if (touch) return assist ? "Tap Paddle to stroke. Pop up when the face stands up." : "Tap Paddle, then Pop up when the face stands up.";
+  return assist ? "Hold W or press Space to paddle. Enter pops up." : "Paddle with Space, click, or W. Pop up when the face stands up.";
 }
 
 export function stepRider(

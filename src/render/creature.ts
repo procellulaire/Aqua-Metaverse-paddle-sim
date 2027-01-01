@@ -228,14 +228,14 @@ function tintCreature(mesh: THREE.Mesh): void {
     const std = mat as THREE.MeshStandardMaterial;
     if (!std?.name) continue;
     if (std.name === "Dorsal") {
-      std.color.set("#b7ece6");
-      std.emissive = new THREE.Color("#6fb8b2");
-      std.emissiveIntensity = 0.55;
+      std.color.set("#1f6d6a");
+      std.emissive = new THREE.Color("#0d3c3c");
+      std.emissiveIntensity = 0.18;
     }
     if (std.name === "Belly") {
-      std.color.set("#f4f7ea");
-      std.emissive = new THREE.Color("#c5d0b4");
-      std.emissiveIntensity = 0.22;
+      std.color.set("#d7efe6");
+      std.emissive = new THREE.Color("#6f9a90");
+      std.emissiveIntensity = 0.08;
     }
     if (std.name === "EyeGlow") {
       std.color.set("#fff3a0");

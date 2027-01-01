@@ -166,21 +166,21 @@ export function buildBoardMesh(shape: BoardShape, efin?: EfinConfig | null): THR
 
   const deckMat = new THREE.MeshPhysicalMaterial({
     map: boardDeckTexture(),
-    color: 0xfff6e4,
+    color: 0xfff1d2,
     roughness: 0.38,
     metalness: 0.02,
     clearcoat: 0.55,
     clearcoatRoughness: 0.28,
   });
   const bottomMat = new THREE.MeshPhysicalMaterial({
-    color: 0x1c4650,
+    color: 0x12343c,
     roughness: 0.32,
     metalness: 0.04,
     clearcoat: 0.4,
     clearcoatRoughness: 0.3,
   });
   const railMat = new THREE.MeshPhysicalMaterial({
-    color: 0xe7dcc8,
+    color: 0xcbb892,
     roughness: 0.4,
     clearcoat: 0.35,
   });
