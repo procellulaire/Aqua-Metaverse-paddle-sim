@@ -75,8 +75,9 @@ void main() {
   float slope = length(vec2(dx, dz));
   float localH = abs(height) * 2.0;
   float breakIndex = localH / max(depth, 0.2);
-  foam = clamp((breakIndex - 0.55) / 0.35, 0.0, 1.0) * clamp((slope - 0.12) / 0.35, 0.0, 1.0);
-  if (depth < 1.4) foam = max(foam, clamp((1.4 - depth) / 1.4, 0.0, 1.0) * 0.45);
+  foam = clamp((breakIndex - 0.42) / 0.38, 0.0, 1.0) * clamp((slope - 0.055) / 0.28, 0.0, 1.0);
+  if (height > 0.28 && slope > 0.07) foam = max(foam, clamp((height - 0.28) / 0.7, 0.0, 0.55));
+  if (depth < 1.6) foam = max(foam, clamp((1.6 - depth) / 1.6, 0.0, 1.0) * 0.5);
 
   vec3 n = normalize(vec3(-dx, 1.0, -dz));
   vNormal = n;
@@ -111,7 +112,8 @@ void main() {
   float lighting = 0.42 + 0.58 * max(dot(N, normalize(uSunDir)), 0.0);
   vec3 col = mix(water, uSky, fres * 0.65) * lighting;
   col += spec * vec3(1.0, 0.96, 0.88) * 0.7;
-  col = mix(col, vec3(0.92, 0.95, 0.96), vFoam);
+  col = mix(col, vec3(0.94, 0.97, 0.98), clamp(vFoam * 1.15, 0.0, 1.0));
+  col += vec3(0.08, 0.1, 0.1) * vFoam;
   float alpha = mix(0.78, 0.94, fres);
   if (vDepth < 0.04) discard;
   gl_FragColor = vec4(col, alpha);

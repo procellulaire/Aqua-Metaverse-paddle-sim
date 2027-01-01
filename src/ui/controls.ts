@@ -1,4 +1,6 @@
-export const CONTROL_ROWS: { keys: string; action: string }[] = [
+export type ControlScheme = "keys" | "touch";
+
+export const KEY_CONTROL_ROWS: { keys: string; action: string }[] = [
   { keys: "W / ↑", action: "Paddle" },
   { keys: "A D / ← →", action: "Turn and trim" },
   { keys: "S / ↓", action: "Stall" },
@@ -13,8 +15,30 @@ export const CONTROL_ROWS: { keys: string; action: string }[] = [
   { keys: "Tab", action: "Play options" },
 ];
 
-export function controlsMarkup(): string {
-  return CONTROL_ROWS.map((row) => `<div class="ctrl-row"><kbd>${row.keys}</kbd><span>${row.action}</span></div>`).join("");
+export const TOUCH_CONTROL_ROWS: { keys: string; action: string }[] = [
+  { keys: "Paddle", action: "Hold to paddle" },
+  { keys: "Left / Right", action: "Turn and trim" },
+  { keys: "Pop up", action: "Tap or hold to take off" },
+  { keys: "Stall", action: "Slow for the pocket" },
+  { keys: "Pump", action: "Compress for speed" },
+  { keys: "Duck", action: "Shows in whitewater" },
+  { keys: "Cutback", action: "Shows while riding" },
+  { keys: "Drag water", action: "Look around" },
+  { keys: "View", action: "Change camera" },
+  { keys: "Lineup", action: "Return to the lineup" },
+  { keys: "Play options", action: "Spots, board, conditions" },
+];
+
+export const CONTROL_ROWS = KEY_CONTROL_ROWS;
+
+export function controlRows(scheme: ControlScheme = "keys"): { keys: string; action: string }[] {
+  return scheme === "touch" ? TOUCH_CONTROL_ROWS : KEY_CONTROL_ROWS;
+}
+
+export function controlsMarkup(scheme: ControlScheme = "keys"): string {
+  return controlRows(scheme)
+    .map((row) => `<div class="ctrl-row"><kbd>${row.keys}</kbd><span>${row.action}</span></div>`)
+    .join("");
 }
 
 export function flyToward(from: DOMRect, to: DOMRect): { x: number; y: number; scale: number } {
@@ -28,14 +52,26 @@ export class ControlCoach {
   private flashed = false;
   private flying = false;
   private timer = 0;
+  private scheme: ControlScheme = "keys";
 
   constructor(
     private flash: HTMLElement,
     private panel: HTMLElement,
     private button: HTMLElement,
   ) {
-    this.flash.innerHTML = `<h2>Controls</h2>${controlsMarkup()}<p>These stay under Controls.</p>`;
-    this.panel.innerHTML = `<h2>Controls</h2>${controlsMarkup()}`;
+    this.render();
+  }
+
+  setScheme(scheme: ControlScheme): void {
+    if (this.scheme === scheme) return;
+    this.scheme = scheme;
+    this.render();
+  }
+
+  private render(): void {
+    const stay = this.scheme === "touch" ? "These stay under Controls." : "These stay under Controls.";
+    this.flash.innerHTML = `<h2>Controls</h2>${controlsMarkup(this.scheme)}<p>${stay}</p>`;
+    this.panel.innerHTML = `<h2>Controls</h2>${controlsMarkup(this.scheme)}`;
   }
 
   start(): void {
@@ -43,7 +79,7 @@ export class ControlCoach {
     this.flashed = true;
     this.flash.hidden = false;
     this.flash.classList.add("show");
-    this.timer = window.setTimeout(() => this.dismiss(), 3400);
+    this.timer = window.setTimeout(() => this.dismiss(), this.scheme === "touch" ? 2800 : 3400);
   }
 
   dismiss(): void {

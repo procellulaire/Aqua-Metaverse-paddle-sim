@@ -81,8 +81,8 @@ export function upcomingCrests(
 
 function fitCanvas(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const cssW = canvas.clientWidth || canvas.width;
-  const cssH = canvas.clientHeight || canvas.height;
+  const cssW = Math.max(1, canvas.clientWidth || canvas.width);
+  const cssH = Math.max(1, canvas.clientHeight || canvas.height);
   const w = Math.max(1, Math.round(cssW * dpr));
   const h = Math.max(1, Math.round(cssH * dpr));
   if (canvas.width !== w || canvas.height !== h) {
@@ -296,24 +296,22 @@ export class RideDashboard {
     const w = this.flagCanvas.clientWidth;
     const h = this.flagCanvas.clientHeight;
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = "#0b1518";
-    ctx.fillRect(0, 0, w, h);
 
     const speed = windKmh ?? 0;
     const from = windFrom ?? 0;
     const travel = fromDirToTravel(from);
     const downwind = Math.atan2(travel.x, -travel.z);
-    const poleX = 28;
-    const poleY = h - 18;
-    ctx.strokeStyle = "#c9d4d0";
-    ctx.lineWidth = 3;
+    const poleX = 16;
+    const poleY = Math.max(52, h - 36);
+    ctx.strokeStyle = "rgba(231, 241, 238, 0.92)";
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(poleX, 12);
+    ctx.moveTo(poleX, 6);
     ctx.lineTo(poleX, poleY);
     ctx.stroke();
 
     ctx.save();
-    ctx.translate(poleX, 22);
+    ctx.translate(poleX, 12);
     if (speed < 1.5) {
       ctx.rotate(Math.PI / 2);
     } else {
@@ -321,8 +319,8 @@ export class RideDashboard {
     }
     const flutter = Math.min(8, 1.2 + speed * 0.14);
     const wave = Math.sin(nowMs / 140) * flutter;
-    const flagW = Math.min(112, w - 86);
-    const flagH = 42;
+    const flagW = Math.min(78, w - 42);
+    const flagH = 30;
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.quadraticCurveTo(flagW * 0.45, wave * 0.6, flagW, wave);
@@ -330,50 +328,40 @@ export class RideDashboard {
     ctx.lineTo(flagW, flagH + wave);
     ctx.quadraticCurveTo(flagW * 0.45, flagH - wave * 0.4, 0, flagH);
     ctx.closePath();
-    ctx.fillStyle = "#f4f7f6";
+    ctx.fillStyle = "rgba(244, 247, 246, 0.5)";
     ctx.fill();
-    ctx.strokeStyle = "#1d6f86";
+    ctx.strokeStyle = "rgba(29, 111, 134, 0.7)";
     ctx.stroke();
 
     if (this.logoReady) {
       ctx.save();
+      ctx.globalAlpha = 0.82;
       ctx.beginPath();
-      ctx.arc(28, flagH / 2, 16, 0, Math.PI * 2);
+      ctx.arc(20, flagH / 2, 11, 0, Math.PI * 2);
       ctx.clip();
-      ctx.drawImage(this.logo, 12, flagH / 2 - 16, 32, 32);
+      ctx.drawImage(this.logo, 9, flagH / 2 - 11, 22, 22);
       ctx.restore();
     } else {
-      ctx.fillStyle = "#1d6f86";
+      ctx.fillStyle = "rgba(29, 111, 134, 0.7)";
       ctx.beginPath();
-      ctx.arc(28, flagH / 2, 14, 0, Math.PI * 2);
+      ctx.arc(20, flagH / 2, 10, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.fillStyle = "#12343c";
+    ctx.fillStyle = "rgba(18, 52, 60, 0.88)";
     ctx.font = "10px IBM Plex Sans, sans-serif";
-    ctx.fillText("AQUA", 48, flagH / 2 + 4);
+    ctx.fillText("AQUA", 34, flagH / 2 + 4);
     ctx.restore();
 
+    ctx.save();
+    ctx.shadowColor = "rgba(4, 10, 12, 0.72)";
+    ctx.shadowBlur = 6;
     ctx.fillStyle = "#e7f1ee";
-    ctx.font = "13px IBM Plex Mono, monospace";
-    ctx.fillText(`${speed.toFixed(0)} km/h`, w - 78, 28);
-    ctx.fillStyle = "#9bb0ab";
+    ctx.font = "12px IBM Plex Mono, monospace";
+    ctx.fillText(`${speed.toFixed(0)} km/h`, 6, h - 18);
+    ctx.fillStyle = "#d5e4e0";
     ctx.font = "11px IBM Plex Sans, sans-serif";
-    ctx.fillText(`from ${Math.round(from)}° ${compassLabel(from)}`, w - 108, 46);
-
-    const roseX = w - 28;
-    const roseY = h - 28;
-    ctx.strokeStyle = "rgba(214,232,228,0.35)";
-    ctx.beginPath();
-    ctx.arc(roseX, roseY, 16, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = "#e2b15a";
-    ctx.beginPath();
-    ctx.moveTo(roseX, roseY);
-    ctx.lineTo(roseX + travel.x * 14, roseY + travel.z * 14);
-    ctx.stroke();
-    ctx.fillStyle = "#9bb0ab";
-    ctx.font = "9px IBM Plex Sans, sans-serif";
-    ctx.fillText("N", roseX - 3, roseY - 18);
+    ctx.fillText(`${Math.round(from)}° ${compassLabel(from)}`, 6, h - 5);
+    ctx.restore();
   }
 
   private buildMapBase(spot: Spot, terrain: TerrainModel): HTMLCanvasElement {

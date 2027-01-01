@@ -71,15 +71,22 @@ function nudgeHeading(heading: number, targetX: number, targetZ: number, amount:
   return heading + delta * amount;
 }
 
-export function coachHint(rider: RiderState, surf: SurfaceSample, assist: boolean): string {
+export function coachHint(rider: RiderState, surf: SurfaceSample, assist: boolean, touch = false): string {
   if (rider.mode === "wipeout") return "Wipeout. You come back up paddling.";
   if (rider.mode === "ride") {
-    if (surf.foam > 0.55) return "Whitewater ahead. Trim with A and D, or stall with S.";
-    return "Ride the face. A and D turn, Shift pumps, Q cuts back, S stalls.";
+    if (surf.foam > 0.55) {
+      return touch ? "Whitewater ahead. Trim with Left and Right, or Stall." : "Whitewater ahead. Trim with A and D, or stall with S.";
+    }
+    return touch
+      ? "Ride the face. Left/Right turn, Pump, Cutback, Stall."
+      : "Ride the face. A and D turn, Shift pumps, Q cuts back, S stalls.";
   }
-  if (surf.foam > 0.45) return "Hold Ctrl to duck dive under the whitewater.";
+  if (surf.foam > 0.45) return touch ? "Hold Duck to pass under the whitewater." : "Hold Ctrl to duck dive under the whitewater.";
   const slope = Math.hypot(surf.dx, surf.dz);
-  if (slope > 0.025) return "Wave is lifting. Hold W to paddle, then Space to pop up.";
+  if (slope > 0.025) {
+    return touch ? "Wave is lifting. Hold Paddle, then tap Pop up." : "Wave is lifting. Hold W to paddle, then Space to pop up.";
+  }
+  if (touch) return assist ? "Hold Paddle to paddle out. Drag the water to look. View changes the camera." : "Paddle, then tap Pop up when the face stands up.";
   return assist ? "Hold W to paddle out. Mouse looks around. V changes the view." : "Paddle with W. Pop up with Space when the face stands up.";
 }
 
