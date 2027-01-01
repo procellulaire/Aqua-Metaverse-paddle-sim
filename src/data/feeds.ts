@@ -42,6 +42,8 @@ export type HazardSummary = {
   tsunami: string;
   quakes: string;
   fetchedAt: string | null;
+  tsunamiFetchedAt?: string | null;
+  quakesFetchedAt?: string | null;
 };
 
 export type HourSample = {
@@ -113,23 +115,50 @@ async function loadCachedHazards(): Promise<HazardSummary | null> {
   return null;
 }
 
+function sourceFetchedAt(
+  cached: HazardSummary | null,
+  key: "tsunamiFetchedAt" | "quakesFetchedAt",
+): string | null {
+  if (!cached) return null;
+  return cached[key] ?? cached.fetchedAt ?? null;
+}
+
+function oldestStamp(stamps: Array<string | null | undefined>): string | null {
+  const present = stamps.filter((stamp): stamp is string => Boolean(stamp)).sort();
+  return present[0] ?? null;
+}
+
+export function mergeHazardSources(
+  cached: HazardSummary | null,
+  liveQuakes: string | null,
+  liveQuakesAt: string | null,
+  quakeError?: string,
+): HazardSummary {
+  const tsunamiFetchedAt = sourceFetchedAt(cached, "tsunamiFetchedAt");
+  const quakesFetchedAt = liveQuakes && liveQuakesAt ? liveQuakesAt : sourceFetchedAt(cached, "quakesFetchedAt");
+  return {
+    tsunami: cached?.tsunami ?? "Tsunami feed unavailable in this browser; using the last cached summary when present.",
+    quakes: liveQuakes ?? (cached ? cached.quakes : quakeError ? `USGS feed error: ${quakeError}` : "Earthquake feed unavailable"),
+    tsunamiFetchedAt,
+    quakesFetchedAt,
+    fetchedAt: oldestStamp([tsunamiFetchedAt, quakesFetchedAt]),
+  };
+}
+
 async function loadHazards(): Promise<HazardSummary> {
   const cached = await loadCachedHazards();
-  const out: HazardSummary = {
-    tsunami: cached?.tsunami ?? "Tsunami feed unavailable in this browser; using the last cached summary when present.",
-    quakes: cached?.quakes ?? "Earthquake feed unavailable",
-    fetchedAt: cached?.fetchedAt ?? null,
-  };
   try {
     const geo = await fetchJson("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.geojson");
     const feats = geo.features ?? [];
     const big = feats.filter((f: { properties?: { mag?: number } }) => (f.properties?.mag ?? 0) >= 6);
-    out.quakes = `${feats.length} M4.5+ events this week; ${big.length} M6+`;
-    out.fetchedAt = new Date().toISOString();
+    return mergeHazardSources(
+      cached,
+      `${feats.length} M4.5+ events this week; ${big.length} M6+`,
+      new Date().toISOString(),
+    );
   } catch (e) {
-    if (!cached) out.quakes = `USGS feed error: ${String(e)}`;
+    return mergeHazardSources(cached, null, null, String(e));
   }
-  return out;
 }
 
 async function fetchDirectConditions(spot: Spot): Promise<ConditionsBundle> {

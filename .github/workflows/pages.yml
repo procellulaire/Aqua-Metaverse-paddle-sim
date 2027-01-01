@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # Cache commits use GITHUB_TOKEN, which does not start this workflow on push.
+  workflow_run:
+    workflows: ["Cache live feeds"]
+    types: [completed]
 
 permissions:
   contents: read
@@ -16,14 +20,18 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Check out the SHA-256 repository
+        env:
+          # workflow_run head_sha is the commit the cache job started from, before the snapshot push.
+          CHECKOUT_REF: ${{ github.event_name == 'workflow_run' && 'main' || github.sha }}
         run: |
           set -euo pipefail
           git init --object-format=sha256 .
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git fetch --depth=1 origin "${GITHUB_SHA}"
+          git fetch --depth=1 origin "${CHECKOUT_REF}"
           git checkout --detach FETCH_HEAD
       - uses: actions/setup-node@v4
         with:
