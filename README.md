@@ -35,7 +35,7 @@ Vite serves the UI on port `5173` and proxies `/api` to the cache server on `878
 
 ## What you can do
 
-- Switch spots: Sandbanks, Presqu'ile, Nazaré, Mavericks, Waimea, Jaws.
+- Switch spots: Sandbanks, Presqu'ile, Nazaré, Mavericks, Waimea, Jaws. A location switch pauses the session and offers live data or a verified past swell for that spot, plus related videos when they are available.
 - Scrub hourly conditions from three past days through seven forecast days.
 - Drive the sea with live data or scenarios: classic southwest lake swell, XL groundswell, tsunami train, rogue set.
 - Edit board length, width, thickness, volume, rocker, rails, bottom, tail, fins, construction, and glass weight. Presets follow the Great Lakes design study: lake egg, lake fish, shortboard, longboard, gun, and a 10'3" lake SUP fish.

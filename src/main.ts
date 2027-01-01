@@ -42,8 +42,10 @@ import { assetUrl } from "./assetUrl";
 import { RideDashboard, renderProfile } from "./ui/dashboard";
 import { ControlCoach } from "./ui/controls";
 import { TAKEOFF_BUFFER_MS, TouchControls, takeoffActive, wantsTouchUi } from "./ui/touch";
+import { type HistoricalSwell } from "./data/historicalSwells";
+import { SpotSwitchPopup } from "./ui/spotSwitchPopup";
 
-type Drive = "live" | "lakeClassic" | "oceanXL" | "tsunami" | "rogue";
+type Drive = "live" | "lakeClassic" | "oceanXL" | "tsunami" | "rogue" | "historical";
 
 const app = document.querySelector("#app")!;
 app.innerHTML = `
@@ -151,6 +153,7 @@ app.innerHTML = `
     </div>
   </div>
   <div class="control-flash" id="controlFlash" hidden></div>
+  <div class="spot-switch-overlay" id="spotSwitchPopup" hidden></div>
 `;
 
 const canvas = document.querySelector("#viewport") as HTMLCanvasElement;
@@ -165,6 +168,11 @@ let bundle: ConditionsBundle | null = null;
 let hourIndex = 0;
 let nowIndex = 0;
 let drive: Drive = "live";
+let historical: HistoricalSwell | null = null;
+let gamePaused = false;
+let switchPopup: SpotSwitchPopup | null = null;
+let pendingSwitch: Spot | null = null;
+let pendingHistorical: HistoricalSwell | null = null;
 let board: BoardShape = cloneBoard(PRESETS.lakeEgg);
 let rider: RiderState = createRider(0, 80, 0);
 let waves: WaveField = emptyWaveField();
@@ -236,6 +244,9 @@ function renderDrives(): void {
     { id: "tsunami", label: "Scenario: tsunami train" },
     { id: "rogue", label: "Scenario: rogue set" },
   ];
+  if (drive === "historical" && historical) {
+    items.push({ id: "historical", label: `Past swell: ${historical.date}` });
+  }
   $("drives").innerHTML = items
     .map((d) => `<button class="preset ${drive === d.id ? "active" : ""}" data-drive="${d.id}">${d.label}</button>`)
     .join("");
@@ -414,6 +425,14 @@ function applyDrive(sample: HourSample | null): void {
     field.tsunamiAmp = spot.track === "ocean" ? 2.4 : 0.9;
     field.tsunamiPeriod = 720;
     field.tsunamiFromDeg = spot.beachFacingDeg;
+  } else if (drive === "historical" && historical) {
+    field.waves = buildSpectrum({
+      track: historical.track,
+      hs: historical.hsM,
+      tp: historical.tpS,
+      fromDeg: historical.fromDeg,
+      seed: 21,
+    });
   } else if (drive === "rogue") {
     const base = sample;
     field.waves = buildSpectrum({
@@ -473,7 +492,11 @@ function renderConditions(): void {
           ? "tsunami train on top of the background sea"
           : drive === "rogue"
             ? "rogue set on top of the background sea"
-            : `${fmt(s.hs, 2, " m")} · ${fmt(s.tp, 1, " s")} · ${fmt(s.fromDeg, 0, "°")}`;
+            : drive === "historical" && historical
+              ? `${historical.hsM.toFixed(2)} m · ${historical.tpS.toFixed(1)} s · ${historical.fromDeg.toFixed(0)}° past swell${
+                  historical.reconstructed ? " · reconstructed" : ""
+                }`
+              : `${fmt(s.hs, 2, " m")} · ${fmt(s.tp, 1, " s")} · ${fmt(s.fromDeg, 0, "°")}`;
   $("conditions").innerHTML = `
     <div><span class="track-pill ${spot.track}">${spot.track} track</span></div>
     <div class="row"><span>Wave</span><b>${scenarioWave}</b></div>
@@ -496,13 +519,14 @@ function renderConditions(): void {
   `;
   renderEfinHud();
   renderCompare();
-  $("kind").textContent = drive === "live" ? s.kind.toUpperCase() : "SCENARIO";
-  $("when").textContent = s.time.replace("T", " ");
+  $("kind").textContent = drive === "live" ? s.kind.toUpperCase() : drive === "historical" ? "PAST SWELL" : "SCENARIO";
+  $("when").textContent = drive === "historical" && historical ? historical.date : s.time.replace("T", " ");
 }
 
 function activePeriod(): number {
   if (drive === "lakeClassic") return 5.4;
   if (drive === "oceanXL") return 15;
+  if (drive === "historical" && historical) return historical.tpS;
   return currentSample()?.tp ?? (spot.track === "lake" ? 4 : 12);
 }
 
@@ -569,9 +593,34 @@ function refreshBoardMesh(): void {
   scene.setBoard(board, efin.enabled ? efin : null);
 }
 
-async function loadSpot(next: Spot): Promise<void> {
+function feedsForcedToFail(): boolean {
+  return new URLSearchParams(window.location.search).get("failLive") === "1";
+}
+
+async function loadCachedOnly(next: Spot): Promise<ConditionsBundle | null> {
+  try {
+    const res = await fetch(assetUrl(`data/conditions-${next.id}.json`));
+    if (!res.ok) return null;
+    const cached = (await res.json()) as ConditionsBundle;
+    if (cached?.hourly?.time?.length) {
+      cached.notes = [...(cached.notes ?? []), "Live feeds failed; using the last cached snapshot."];
+      return cached;
+    }
+  } catch {
+    /* no cached snapshot */
+  }
+  return null;
+}
+
+async function loadSpot(
+  next: Spot,
+  opts: { historical?: HistoricalSwell | null; allowCachedFallback?: boolean; requireLive?: boolean } = {},
+): Promise<void> {
   spot = next;
+  historical = opts.historical ?? null;
+  drive = historical ? "historical" : "live";
   renderSpots();
+  renderDrives();
   $("conditions").innerHTML = `<p class="muted">Loading ${spot.name}…</p>`;
   const grid = await loadBathy(spot);
   terrain = buildTerrain(spot, grid);
@@ -587,6 +636,9 @@ async function loadSpot(next: Spot): Promise<void> {
     renderEditor();
   }
   try {
+    if (feedsForcedToFail() && opts.requireLive) {
+      throw new Error("Live feeds unavailable");
+    }
     bundle = await fetchConditions(spot);
     nowIndex = nearestIndex(bundle.hourly.time, spot.timezone);
     hourIndex = nowIndex;
@@ -594,21 +646,100 @@ async function loadSpot(next: Spot): Promise<void> {
     scrub.max = String(Math.max(0, bundle.hourly.time.length - 1));
     scrub.value = String(hourIndex);
   } catch (e) {
-    bundle = null;
-    $("conditions").innerHTML = `<p class="warn">Could not load live feeds: ${String(e)}</p>`;
+    if (opts.allowCachedFallback) {
+      bundle = await loadCachedOnly(spot);
+      if (bundle) {
+        nowIndex = nearestIndex(bundle.hourly.time, spot.timezone);
+        hourIndex = nowIndex;
+        const scrub = $("scrub") as HTMLInputElement;
+        scrub.max = String(Math.max(0, bundle.hourly.time.length - 1));
+        scrub.value = String(hourIndex);
+      }
+    } else {
+      bundle = null;
+    }
+    if (!bundle && !historical) {
+      $("conditions").innerHTML = `<p class="warn">Could not load live feeds: ${String(e)}</p>`;
+      if (opts.requireLive) throw e;
+    }
+    if (!bundle && historical) {
+      $("conditions").innerHTML = `<p class="warn">Live feeds failed. Riding the selected past swell.</p>`;
+    }
   }
   applyDrive(currentSample());
   renderConditions();
 }
 
+function promptSpotSwitch(next: Spot): void {
+  if (next.id === spot.id) return;
+  pendingSwitch = next;
+  gamePaused = true;
+  switchPopup?.open(next);
+}
+
+async function finishSpotSwitch(choice: "live" | "historical" | "continue", event?: HistoricalSwell): Promise<void> {
+  const next = pendingSwitch;
+  if (!next || !switchPopup) return;
+  switchPopup.setBusy(true, choice === "historical" ? "Loading past swell…" : "Loading live data…");
+  try {
+    if (choice === "historical" && event) {
+      await loadSpot(next, { historical: event, allowCachedFallback: true, requireLive: false });
+    } else if (choice === "continue") {
+      await loadSpot(next, { historical: event ?? null, allowCachedFallback: true, requireLive: false });
+      if (!bundle && !historical) {
+        drive = next.track === "lake" ? "lakeClassic" : "oceanXL";
+        applyDrive(null);
+        renderDrives();
+        renderConditions();
+      }
+    } else {
+      await loadSpot(next, { requireLive: true });
+    }
+    pendingSwitch = null;
+    pendingHistorical = null;
+    switchPopup.close();
+    gamePaused = false;
+  } catch (e) {
+    gamePaused = true;
+    switchPopup.showError(`Could not load ${next.name}: ${String(e)}. Retry, continue with cached or fallback conditions, or stay here.`);
+  }
+}
+
 function bindUi(): void {
   document.body.addEventListener("click", (e) => {
     const t = e.target as HTMLElement;
+    const switchChoice = switchPopup?.handleClick(t) ?? null;
+    if (switchChoice) {
+      if (switchChoice.kind === "stay") {
+        pendingSwitch = null;
+        pendingHistorical = null;
+        switchPopup?.close();
+        gamePaused = false;
+        return;
+      }
+      if (switchChoice.kind === "historical") {
+        pendingHistorical = switchChoice.event;
+        void finishSpotSwitch("historical", switchChoice.event);
+        return;
+      }
+      if (switchChoice.kind === "continue") {
+        void finishSpotSwitch("continue", pendingHistorical ?? undefined);
+        return;
+      }
+      pendingHistorical = null;
+      void finishSpotSwitch("live");
+      return;
+    }
+    if (gamePaused) return;
     const spotBtn = t.closest("[data-spot]") as HTMLElement | null;
-    if (spotBtn?.dataset.spot) void loadSpot(spotById(spotBtn.dataset.spot));
+    if (spotBtn?.dataset.spot) {
+      promptSpotSwitch(spotById(spotBtn.dataset.spot));
+      return;
+    }
     const driveBtn = t.closest("[data-drive]") as HTMLElement | null;
     if (driveBtn?.dataset.drive) {
       drive = driveBtn.dataset.drive as Drive;
+      if (drive !== "historical") historical = null;
       renderDrives();
       applyDrive(currentSample());
       renderConditions();
@@ -833,6 +964,11 @@ function inputState(): InputState {
 function tick(now: number): void {
   const dt = clamp((now - last) / 1000, 0, 0.05);
   last = now;
+  if (gamePaused) {
+    scene.render();
+    requestAnimationFrame(tick);
+    return;
+  }
   simTime += dt;
   const sample = currentSample();
   if (terrain) {
@@ -926,6 +1062,7 @@ try {
   scene = new SurfScene(canvas);
   scene.mode = "follow";
   coach = new ControlCoach($("controlFlash"), $("controlsPanel"), $("controlsBtn"));
+  switchPopup = new SpotSwitchPopup($("spotSwitchPopup"));
   touch = new TouchControls($("touchPad"));
   dashboard = new RideDashboard(
     $("spotMap") as HTMLCanvasElement,
@@ -982,6 +1119,9 @@ try {
       move: rider.move,
       assist: rideAssist,
       camera: scene.mode,
+      paused: gamePaused,
+      historical: historical?.id ?? null,
+      popup: switchPopup?.snapshot() ?? null,
     }),
     selectPreset: (id: string) => {
       const btn = document.querySelector(`[data-preset="${id}"]`) as HTMLButtonElement | null;
