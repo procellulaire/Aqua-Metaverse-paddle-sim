@@ -1,5 +1,7 @@
 {
   "tsunami": "Tsunami Information Statement Number 1 · 20 miles E of Yakutat, Alaska",
-  "quakes": "78 M4.5+ events this week; 2 M6+",
-  "fetchedAt": "2027-01-01T18:22:45.380Z"
+  "quakes": "83 M4.5+ events this week; 2 M6+",
+  "fetchedAt": "2027-01-02T00:36:24.834Z",
+  "tsunamiFetchedAt": "2027-01-02T00:36:24.834Z",
+  "quakesFetchedAt": "2027-01-02T00:36:24.963Z"
 }
