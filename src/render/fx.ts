@@ -119,19 +119,30 @@ export type BreakSample = {
 };
 
 const WAVE_PROFILE: Array<[number, number]> = [
-  [-2.15, 0.03],
-  [-1.55, 0.28],
-  [-1.05, 0.62],
-  [-0.58, 1.02],
-  [-0.18, 1.38],
-  [0.18, 1.68],
-  [0.48, 1.86],
-  [0.78, 1.78],
-  [0.98, 1.42],
-  [1.08, 0.96],
-  [1.02, 0.52],
-  [0.88, 0.18],
-  [0.76, 0.03],
+  [-8.4, -0.08],
+  [-6.8, 0.06],
+  [-5.4, 0.28],
+  [-4.2, 0.72],
+  [-3.2, 1.28],
+  [-2.4, 1.92],
+  [-1.7, 2.52],
+  [-1.1, 3.02],
+  [-0.55, 3.38],
+  [-0.08, 3.52],
+  [0.28, 3.28],
+  [0.52, 2.72],
+  [0.62, 2.02],
+  [0.52, 1.28],
+  [0.28, 0.52],
+  [0.08, -0.22],
+  [0.22, -0.92],
+  [0.72, -1.52],
+  [1.48, -2.28],
+  [2.38, -2.42],
+  [3.28, -1.85],
+  [4.22, -1.05],
+  [5.20, -0.42],
+  [6.20, -0.10],
 ];
 
 function waveBodyGeometry(): THREE.BufferGeometry {
@@ -146,15 +157,15 @@ function waveBodyGeometry(): THREE.BufferGeometry {
     const taper = 1 - Math.pow(edge, 2.4) * 0.78;
     const pitch = 1 - edge * 0.04;
     for (const [z, y] of WAVE_PROFILE) {
-      const height = Math.max(-0.04, y * taper - 0.02);
-      const ripple = Math.sin(x * 0.55 + z * 1.4) * 0.045 + Math.sin(x * 1.3 - z * 0.8) * 0.028;
+      const height = y * taper;
+      const ripple = Math.sin(x * 0.72 + z * 1.8) * 0.09 + Math.sin(x * 1.7 - z * 1.1) * 0.055 + Math.sin(x * 2.8 + z * 0.6) * 0.03;
       positions.push(x, height + ripple * taper, z * pitch);
-      const crest = THREE.MathUtils.clamp((height - 1.05) / 0.42, 0, 1);
-      const face = THREE.MathUtils.clamp(height / 1.45, 0, 1);
+      const crest = THREE.MathUtils.clamp((height - 1.55) / 0.7, 0, 1);
+      const face = THREE.MathUtils.clamp((height + 0.35) / 2.1, 0, 1);
       colors.push(
-        THREE.MathUtils.lerp(0.025, 0.18, crest) + face * 0.015,
-        THREE.MathUtils.lerp(0.14, 0.38, crest) + face * 0.03,
-        THREE.MathUtils.lerp(0.16, 0.36, crest) + face * 0.025,
+        THREE.MathUtils.lerp(0.02, 0.12, crest) + face * 0.02,
+        THREE.MathUtils.lerp(0.10, 0.32, crest) + face * 0.04,
+        THREE.MathUtils.lerp(0.12, 0.30, crest) + face * 0.03,
       );
     }
   }
@@ -176,11 +187,11 @@ function waveBodyGeometry(): THREE.BufferGeometry {
 
 function curlCurve(): THREE.CatmullRomCurve3 {
   return new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-6.4, 1.32, 0.42),
-    new THREE.Vector3(-3.2, 1.68, 0.52),
-    new THREE.Vector3(0, 1.82, 0.56),
-    new THREE.Vector3(3.2, 1.68, 0.52),
-    new THREE.Vector3(6.4, 1.32, 0.42),
+    new THREE.Vector3(-7.4, 2.42, 0.18),
+    new THREE.Vector3(-3.6, 3.22, 0.42),
+    new THREE.Vector3(0, 3.48, 0.52),
+    new THREE.Vector3(3.6, 3.22, 0.42),
+    new THREE.Vector3(7.4, 2.42, 0.18),
   ]);
 }
 
@@ -197,15 +208,16 @@ export class BreakWave {
   constructor() {
     const water = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.38,
-      metalness: 0.01,
-      emissive: 0x062226,
-      emissiveIntensity: 0.04,
+      roughness: 0.88,
+      metalness: 0.0,
+      emissive: 0x031418,
+      emissiveIntensity: 0.01,
       vertexColors: true,
       side: THREE.DoubleSide,
       transparent: false,
       opacity: 1,
       depthWrite: true,
+      flatShading: true,
     });
     water.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader.replace(
@@ -222,7 +234,7 @@ export class BreakWave {
       );
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <dithering_fragment>",
-        "float edge = smoothstep(6.2, 8.2, abs(vWaveLocal.x));\nfloat foot = smoothstep(-0.04, 0.18, vWaveLocal.y);\nfloat lip = smoothstep(1.22, 1.48, vWaveLocal.y);\nfloat face = smoothstep(0.12, 0.95, vWaveLocal.y);\nfloat grain = 0.5 + 0.5 * sin(vWaveLocal.x * 1.7 + vWaveLocal.z * 2.4);\ngl_FragColor.rgb = mix(vec3(0.025, 0.13, 0.15), vec3(0.06, 0.28, 0.30), face);\ngl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.62, 0.78, 0.80), lip * (0.28 + grain * 0.22));\ngl_FragColor.a *= (1.0 - edge) * mix(0.55, 1.0, foot);\n#include <dithering_fragment>",
+        "float edge = smoothstep(6.6, 8.4, abs(vWaveLocal.x));\nfloat trough = smoothstep(-1.95, -0.55, vWaveLocal.y);\nfloat lip = smoothstep(2.45, 3.25, vWaveLocal.y);\nfloat face = smoothstep(-0.45, 1.75, vWaveLocal.y);\nfloat grain = 0.5 + 0.5 * sin(vWaveLocal.x * 1.3 + vWaveLocal.z * 1.9) * sin(vWaveLocal.x * 0.6 - vWaveLocal.z * 1.1);\nfloat streak = 0.5 + 0.5 * sin(vWaveLocal.x * 0.42 + vWaveLocal.y * 2.2 + vWaveLocal.z * 0.7);\nvec3 deep = vec3(0.02, 0.08, 0.10);\nvec3 faceCol = vec3(0.06, 0.26, 0.30);\nvec3 lipCol = vec3(0.78, 0.88, 0.90);\ngl_FragColor.rgb = mix(deep, faceCol, face);\ngl_FragColor.rgb = mix(deep, gl_FragColor.rgb, trough);\ngl_FragColor.rgb *= 0.86 + grain * 0.10 + streak * 0.06;\ngl_FragColor.rgb = mix(gl_FragColor.rgb, lipCol, lip * (0.48 + grain * 0.16));\ngl_FragColor.rgb *= 0.74 + face * 0.28;\ngl_FragColor.a *= (1.0 - edge);\n#include <dithering_fragment>",
       );
     };
     const foamMat = new THREE.MeshStandardMaterial({
@@ -232,7 +244,7 @@ export class BreakWave {
       emissiveIntensity: 0.12,
     });
     this.face = new THREE.Mesh(waveBodyGeometry(), water);
-    this.lip = new THREE.Mesh(new THREE.TubeGeometry(curlCurve(), 80, 0.035, 8, false), foamMat);
+    this.lip = new THREE.Mesh(new THREE.TubeGeometry(curlCurve(), 96, 0.22, 14, false), foamMat);
     this.foamSheet = new THREE.Mesh(
       new THREE.PlaneGeometry(11.4, 0.62, 1, 1),
       new THREE.MeshBasicMaterial({
@@ -243,9 +255,10 @@ export class BreakWave {
         side: THREE.DoubleSide,
       }),
     );
-    this.foamSheet.rotation.x = -0.62;
-    this.foamSheet.position.set(0, 1.58, 0.52);
-    this.foamSheet.scale.set(1, 0.48, 1);
+    this.foamSheet.rotation.x = -1.18;
+    this.foamSheet.position.set(0, 3.18, 0.78);
+    this.foamSheet.scale.set(1, 0.55, 1);
+    this.foamSheet.visible = true;
     const n = 70;
     const pos = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {

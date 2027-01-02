@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { buildAvatar, type AvatarId } from "./avatarMesh";
 import { countTriangles } from "./meshCount";
 
@@ -12,6 +13,8 @@ export type CreaturePose = {
   side: 1 | -1;
 };
 
+const CLIPS: CreatureClip[] = ["idle_balance", "paddle_right", "paddle_left", "brace_ride", "wipeout"];
+
 export class CreatureAvatar {
   readonly group = new THREE.Group();
   loaded = false;
@@ -19,9 +22,10 @@ export class CreatureAvatar {
   triangles = 0;
   bones = 0;
   facingNose = true;
+  private mixer: THREE.AnimationMixer | null = null;
+  private actions = new Map<string, THREE.AnimationAction>();
   private fallback: THREE.Group | null = null;
-  private paddlePose: THREE.Object3D | null = null;
-  private ridePose: THREE.Object3D | null = null;
+  private root: THREE.Object3D | null = null;
   private paddle = buildRuntimePaddle();
 
   constructor() {
@@ -43,91 +47,192 @@ export class CreatureAvatar {
     try {
       const loader = new GLTFLoader();
       const gltf = await loader.loadAsync(url);
-      const paddlePose = gltf.scene.getObjectByName("RiderPaddle");
-      const ridePose = gltf.scene.getObjectByName("RiderRide");
-      if (!paddlePose || !ridePose) throw new Error("Rider GLB is missing paddle or ride pose");
-      this.clear();
-      this.paddlePose = paddlePose;
-      this.ridePose = ridePose;
-      this.group.add(paddlePose, ridePose);
-      // Reparenting moves the poses off gltf.scene, so dress the live group.
-      this.group.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        mesh.frustumCulled = false;
-        tintRider(mesh);
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const mat of mats) {
-          const std = mat as THREE.MeshStandardMaterial;
-          std.side = THREE.DoubleSide;
-          if (std.name === "SuitFill") {
-            std.map = null;
-            std.color.set("#0c0d0f");
-            std.roughness = 0.5;
-            std.metalness = 0.02;
-            std.needsUpdate = true;
-            continue;
-          }
-          if (mesh.geometry?.getAttribute("color") && !std.map) {
-            std.vertexColors = true;
-            std.needsUpdate = true;
-          }
-          if (std.map) {
-            std.map.colorSpace = THREE.SRGBColorSpace;
-            std.roughness = Math.min(std.roughness ?? 0.45, 0.48);
-            std.metalness = 0.04;
-            std.needsUpdate = true;
-          }
+      const cloned = cloneSkinned(gltf.scene);
+      let skinned: THREE.SkinnedMesh | null = null;
+      let boneCount = 0;
+      cloned.traverse((obj) => {
+        const mesh = obj as THREE.SkinnedMesh;
+        if (mesh.isSkinnedMesh) {
+          skinned = mesh;
+          mesh.castShadow = true;
+          mesh.frustumCulled = false;
+          mesh.normalizeSkinWeights();
+          boneCount = Math.max(boneCount, mesh.skeleton.bones.length);
+          tintCreature(mesh);
+        } else if ((obj as THREE.Mesh).isMesh) {
+          const meshObj = obj as THREE.Mesh;
+          meshObj.castShadow = true;
+          tintCreature(meshObj);
+          if (/paddle|shaft|blade|tgrip|cylinder/i.test(obj.name)) obj.visible = true;
         }
       });
-      // Blender -Y facing becomes glTF +Z, which is the board nose.
-      paddlePose.rotation.y = 0;
-      ridePose.rotation.y = 0;
-      paddlePose.scale.setScalar(1.04);
-      ridePose.scale.setScalar(1.04);
-      this.paddle.visible = false;
+      if (!skinned) throw new Error("Creature GLB has no skinned mesh");
+      this.clear();
+      this.root = cloned;
+      this.group.add(cloned);
+      this.attachPaddle(cloned);
+      this.mixer = new THREE.AnimationMixer(cloned);
+      this.actions.clear();
+      for (const clip of gltf.animations) {
+        const action = this.mixer.clipAction(clip);
+        action.enabled = true;
+        action.setEffectiveWeight(0);
+        this.actions.set(clip.name, action);
+      }
+      for (const name of CLIPS) {
+        if (!this.actions.has(name)) throw new Error(`Missing clip ${name}`);
+      }
+      this.play("idle_balance", 0);
       this.loaded = true;
-      this.bones = 0;
-      this.triangles = countTriangles(this.group);
-      this.facingNose = true;
-      this.showPose("paddle");
+      this.bones = boneCount;
+      this.triangles = countTriangles(cloned);
+      this.alignToNose();
+      this.plantFeet(cloned);
+      this.fitToBoard(cloned);
+      this.mixer.update(0);
+      this.plantFeet(cloned);
       return true;
     } catch (err) {
-      console.warn("Rider GLB failed, using fallback mesh", err);
+      console.warn("Creature GLB failed, using fallback mesh", err);
       this.useFallback("supPaddler");
       return false;
     }
   }
 
-  update(_dt: number, pose: CreaturePose): void {
-    this.clip = clipFor(pose);
-    if (!this.paddlePose || !this.ridePose) {
+  update(dt: number, pose: CreaturePose): void {
+    if (!this.mixer) {
+      this.clip = clipFor(pose);
       this.poseFallback(pose);
       return;
     }
-    this.showPose(pose.mode === "ride" ? "ride" : "paddle");
-    const lean = pose.mode === "wipeout" ? 0.9 : pose.strokeActive ? Math.sin(pose.strokePhase * Math.PI * 2) * 0.05 * pose.side : 0;
-    this.group.rotation.z = pose.mode === "wipeout" ? 1.05 : 0;
-    this.group.rotation.x = pose.mode === "wipeout" ? 0.7 : pose.mode === "ride" ? 0.06 : 0.02;
-    if (this.paddlePose) this.paddlePose.rotation.z = lean;
-    this.paddle.visible = false;
+    const next = clipFor(pose);
+    if (pose.strokeActive && (next === "paddle_right" || next === "paddle_left")) {
+      const action = this.actions.get(next);
+      if (action) {
+        this.play(next, 0.08);
+        action.paused = true;
+        action.time = pose.strokePhase * action.getClip().duration;
+      }
+    } else {
+      const action = this.actions.get(next);
+      if (action) action.paused = false;
+      this.play(next, 0.16);
+    }
+    this.mixer.update(dt);
+    if (this.root) this.plantFeet(this.root);
+    this.posePaddle(pose);
   }
 
-  snapshot(): { loaded: boolean; clip: string; bones: number; triangles: number; facingNose: boolean } {
+  snapshot(): {
+    loaded: boolean;
+    clip: string;
+    bones: number;
+    triangles: number;
+    facingNose: boolean;
+    scale: number;
+    height: number;
+    minY: number;
+  } {
+    let scale = 1;
+    let height = 0;
+    let minY = 0;
+    if (this.root) {
+      this.root.updateMatrixWorld(true);
+      scale = this.root.scale.x;
+      const box = bodyBox(this.root);
+      height = box.max.y - box.min.y;
+      minY = box.min.y;
+    }
     return {
       loaded: this.loaded,
       clip: this.clip,
       bones: this.bones,
       triangles: this.triangles,
       facingNose: this.facingNose,
+      scale,
+      height,
+      minY,
     };
   }
 
-  private showPose(mode: "paddle" | "ride"): void {
-    if (this.paddlePose) this.paddlePose.visible = mode === "paddle";
-    if (this.ridePose) this.ridePose.visible = mode === "ride";
+  private play(name: CreatureClip, fade: number): void {
+    const next = this.actions.get(name);
+    if (!next) return;
+    if (this.clip === name && next.isRunning()) return;
+    const prev = this.clip !== name ? this.actions.get(this.clip) : null;
+    next.reset();
+    next.setEffectiveWeight(1);
+    next.play();
+    if (prev && prev !== next && fade > 0) {
+      prev.crossFadeTo(next, fade, false);
+    } else if (prev && prev !== next) {
+      prev.stop();
+    }
+    this.clip = name;
+  }
+
+  private alignToNose(): void {
+    if (!this.root) return;
+    this.root.rotation.y = 0;
+    this.root.updateMatrixWorld(true);
+    const jaw = this.root.getObjectByName("jaw");
+    const pelvis = this.root.getObjectByName("pelvis");
+    if (!jaw || !pelvis) {
+      this.facingNose = true;
+      return;
+    }
+    const j = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    jaw.getWorldPosition(j);
+    pelvis.getWorldPosition(p);
+    this.group.worldToLocal(j);
+    this.group.worldToLocal(p);
+    // Board nose is local +Z. If the snout sits behind the pelvis, turn the rider around.
+    if (j.z < p.z) this.root.rotation.y = Math.PI;
+    this.facingNose = true;
+  }
+
+  faceBoardNose(): void {
+    this.alignToNose();
+  }
+
+  private plantFeet(root: THREE.Object3D): void {
+    root.position.y = 0;
+    root.updateMatrixWorld(true);
+    const parent = root.parent;
+    const inv = new THREE.Matrix4();
+    if (parent) inv.copy(parent.matrixWorld).invert();
+    const left = root.getObjectByName("footL") ?? root.getObjectByName("foot.L");
+    const right = root.getObjectByName("footR") ?? root.getObjectByName("foot.R");
+    let minY = Infinity;
+    const point = new THREE.Vector3();
+    if (left) {
+      left.getWorldPosition(point);
+      if (parent) point.applyMatrix4(inv);
+      minY = Math.min(minY, point.y);
+    }
+    if (right) {
+      right.getWorldPosition(point);
+      if (parent) point.applyMatrix4(inv);
+      minY = Math.min(minY, point.y);
+    }
+    const sole = soleY(root, parent, inv);
+    if (Number.isFinite(sole)) minY = sole;
+    else if (Number.isFinite(minY)) {
+      // Foot bones sit at the ankle. Drop the sole onto the deck.
+      minY -= 0.04 * Math.max(root.scale.y, 0.001);
+    }
+    if (Number.isFinite(minY)) root.position.y -= minY;
+  }
+
+  private fitToBoard(root: THREE.Object3D): void {
+    root.updateMatrixWorld(true);
+    const box = bodyBox(root);
+    const height = (box.max.y - box.min.y) / Math.max(root.scale.y, 0.001);
+    // Skinned bounds can read huge before the first pose. Fall back to the authored height.
+    const authored = Number.isFinite(height) && height > 1.2 && height < 2.6 ? height : 1.78;
+    // Lake SUP is 3.12 m. A 1.46 m rider keeps the deck readable and the feet on the pad.
+    root.scale.setScalar(1.46 / authored);
   }
 
   private poseFallback(pose: CreaturePose): void {
@@ -147,108 +252,137 @@ export class CreatureAvatar {
     this.posePaddle(pose);
   }
 
+  private attachPaddle(root: THREE.Object3D): void {
+    this.paddle.visible = false;
+    if (this.paddle.parent) this.paddle.parent.remove(this.paddle);
+    this.setAuthoredPaddle(root, true);
+  }
+
+  private setAuthoredPaddle(root: THREE.Object3D, visible: boolean): void {
+    root.traverse((obj) => {
+      if (obj.name === "Paddle" || /paddle|shaft|blade|tgrip|cylinder/i.test(obj.name)) obj.visible = visible;
+    });
+  }
+
   private posePaddle(pose: CreaturePose): void {
+    const riding = pose.mode === "ride" || pose.mode === "wipeout";
+    if (this.root) this.setAuthoredPaddle(this.root, !riding);
+    if (this.loaded) {
+      this.paddle.visible = false;
+      return;
+    }
     const side = pose.side;
-    if (pose.mode === "ride" || pose.mode === "wipeout") {
+    if (riding) {
       this.paddle.visible = false;
       return;
     }
     this.paddle.visible = true;
     const phase = pose.strokeActive ? pose.strokePhase : 0;
-    const reach = pose.strokeActive ? Math.cos(phase * Math.PI * 2) : 0.12;
-    const dip = pose.strokeActive && phase > 0.16 && phase < 0.7 ? 0.2 : 0;
-    this.paddle.position.set(side * 0.30, 1.28 - dip * 0.16, 0.10 + reach * 0.10);
-    this.paddle.rotation.set(0.06 + dip * 0.18, 1.05 * side, side * -0.04);
+    const reach = pose.strokeActive ? Math.cos(phase * Math.PI * 2) : 0.08;
+    const dip = pose.strokeActive && phase > 0.12 && phase < 0.72 ? 0.42 : 0.1;
+    // Shaft stays outside the rail. The blade enters the water beside the board.
+    this.paddle.position.set(side * 0.58, 0.98 - dip * 0.16, 0.12 + reach * 0.34);
+    this.paddle.rotation.set(0.16 + dip * 0.42, 0.02 * side, side * 0.08);
   }
 
   private clear(): void {
     while (this.group.children.length) this.group.remove(this.group.children[0]);
     this.paddle.parent?.remove(this.paddle);
+    this.mixer = null;
+    this.actions.clear();
     this.fallback = null;
-    this.paddlePose = null;
-    this.ridePose = null;
+    this.root = null;
+    this.group.scale.setScalar(1);
     this.group.rotation.set(0, 0, 0);
   }
 }
 
-function tintRider(mesh: THREE.Mesh): void {
+function tintCreature(mesh: THREE.Mesh): void {
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   for (const mat of mats) {
     const std = mat as THREE.MeshStandardMaterial;
     if (!std?.name) continue;
-    if (std.name === "Vertex color") {
-      std.color.set("#ffffff");
-      std.roughness = 0.52;
-      std.metalness = 0.02;
-      std.vertexColors = true;
+    if (std.name === "Dorsal") {
+      std.color.set("#1a6a68");
+      std.emissive = new THREE.Color("#0c3334");
+      std.emissiveIntensity = 0.12;
     }
-    if (std.name === "Suit" || std.name === "SuitFill") {
-      std.color.set(std.name === "SuitFill" ? "#0c0d0f" : "#1b3340");
-      std.roughness = 0.5;
-      std.metalness = 0.02;
+    if (std.name === "Belly") {
+      std.color.set("#dcefdc");
+      std.emissive = new THREE.Color("#6f9a90");
+      std.emissiveIntensity = 0.05;
     }
-    if (std.name === "Skin") {
-      std.color.set("#c49674");
-      std.roughness = 0.48;
+    if (std.name === "EyeGlow") {
+      std.color.set("#fff3a0");
+      std.emissive = new THREE.Color("#ffd84a");
+      std.emissiveIntensity = 1.15;
     }
-    if (std.name === "Hair") {
-      std.color.set("#1c1612");
-      std.roughness = 0.78;
-    }
-    if (std.name === "Accent") {
-      std.color.set("#e07a32");
-      std.roughness = 0.4;
-    }
-    if (std.name === "Boot") {
-      std.color.set("#101418");
-      std.roughness = 0.58;
-    }
-    if (std.name === "Eye") {
-      std.color.set("#141618");
-      std.roughness = 0.28;
-    }
-    if (std.name === "Shaft" || std.name === "Zip") {
-      std.color.set("#12181b");
-      std.roughness = 0.38;
-    }
-    if (std.name === "Blade") {
-      std.color.set("#1a6f74");
-      std.roughness = 0.32;
-    }
-    if (std.name === "Shaft") {
-      std.color.set("#3a2a1c");
-      std.roughness = 0.46;
-    }
+    std.roughness = 0.4;
+    std.metalness = 0.02;
   }
 }
 
 function buildRuntimePaddle(): THREE.Group {
   const paddle = new THREE.Group();
   paddle.name = "runtimePaddle";
-  const shaftMat = new THREE.MeshStandardMaterial({ color: 0x1c2428, roughness: 0.38 });
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 1.92, 14), shaftMat);
+  const shaft = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.016, 0.018, 1.72, 12),
+    new THREE.MeshStandardMaterial({ color: 0x3a2a1c, roughness: 0.46 }),
+  );
   const grip = new THREE.Mesh(
-    new THREE.BoxGeometry(0.14, 0.03, 0.036),
-    new THREE.MeshStandardMaterial({ color: 0x12181b, roughness: 0.42 }),
+    new THREE.BoxGeometry(0.11, 0.03, 0.034),
+    new THREE.MeshStandardMaterial({ color: 0x1b2428, roughness: 0.4 }),
   );
-  grip.position.y = 0.98;
-  const bladeShape = new THREE.Shape();
-  bladeShape.moveTo(0, 0.22);
-  bladeShape.quadraticCurveTo(0.16, 0.12, 0.15, -0.12);
-  bladeShape.quadraticCurveTo(0.09, -0.32, 0, -0.38);
-  bladeShape.quadraticCurveTo(-0.09, -0.32, -0.15, -0.12);
-  bladeShape.quadraticCurveTo(-0.16, 0.12, 0, 0.22);
+  grip.position.y = 0.88;
   const blade = new THREE.Mesh(
-    new THREE.ExtrudeGeometry(bladeShape, { depth: 0.022, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.005, bevelSegments: 2 }),
-    new THREE.MeshStandardMaterial({ color: 0x2ec4c8, roughness: 0.28 }),
+    new THREE.SphereGeometry(0.12, 12, 10),
+    new THREE.MeshStandardMaterial({ color: 0x1f7a74, roughness: 0.32 }),
   );
-  blade.rotation.x = Math.PI / 2;
-  blade.rotation.z = 0.08;
-  blade.position.set(0, -1.18, 0.02);
-  blade.scale.set(1.05, 1.35, 1.1);
+  blade.scale.set(0.72, 1.35, 0.16);
+  blade.position.y = -0.92;
   paddle.add(shaft, grip, blade);
-  paddle.position.set(0.28, 1.08, 0.22);
+  paddle.position.set(0.64, 0.92, 0.16);
   return paddle;
+}
+
+function isPaddleNode(obj: THREE.Object3D): boolean {
+  let node: THREE.Object3D | null = obj;
+  while (node) {
+    if (node.name === "Paddle" || /paddle|shaft|blade|tgrip/i.test(node.name)) return true;
+    node = node.parent;
+  }
+  return false;
+}
+
+function bodyBox(root: THREE.Object3D): THREE.Box3 {
+  const box = new THREE.Box3();
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.visible || isPaddleNode(mesh)) return;
+    box.expandByObject(mesh);
+  });
+  return box;
+}
+
+function soleY(root: THREE.Object3D, parent: THREE.Object3D | null, inv: THREE.Matrix4): number {
+  let minY = Infinity;
+  const point = new THREE.Vector3();
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.visible || isPaddleNode(mesh)) return;
+    const pos = mesh.geometry?.getAttribute("position");
+    if (!pos) return;
+    const skinned = mesh as THREE.SkinnedMesh;
+    if (skinned.isSkinnedMesh) skinned.skeleton.update();
+    for (let i = 0; i < pos.count; i += 3) {
+      point.fromBufferAttribute(pos, i);
+      if (skinned.isSkinnedMesh) skinned.applyBoneTransform(i, point);
+      mesh.localToWorld(point);
+      if (parent) point.applyMatrix4(inv);
+      if (point.y < minY) minY = point.y;
+    }
+  });
+  return minY;
 }
 
 function clipFor(pose: CreaturePose): CreatureClip {
