@@ -38,8 +38,10 @@ export class TouchControls {
   setContext(opts: { foam: number; riding: boolean }): void {
     const duck = this.root.querySelector("#duckBtn") as HTMLElement | null;
     const cut = this.root.querySelector("#cutBtn") as HTMLElement | null;
+    const popup = this.root.querySelector("[data-hold='takeoff']") as HTMLElement | null;
     if (duck) duck.hidden = opts.foam <= 0.32;
     if (cut) cut.hidden = !opts.riding;
+    if (popup) popup.hidden = opts.riding;
   }
 
   private bind(): void {

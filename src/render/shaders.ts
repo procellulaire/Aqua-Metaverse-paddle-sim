@@ -32,8 +32,9 @@ float finiteK(float omega, float depth) {
 
 void main() {
   vec3 pos = position;
-  float x = pos.x;
-  float z = pos.z;
+  vec4 world0 = modelMatrix * vec4(position, 1.0);
+  float x = world0.x;
+  float z = world0.z;
   vec2 uv = vec2((x + uHalf) / uSize, (z + uHalf) / uSize);
   float depth = texture2D(uDepth, uv).r * 40.0;
   vDepth = depth;
@@ -71,7 +72,15 @@ void main() {
     }
   }
 
-  pos.y = height;
+  float chop = sin(x * 1.15 + uTime * 1.15) * 0.16 + sin(z * 1.48 - uTime * 0.95) * 0.14
+    + sin((x + z) * 2.2 - uTime * 1.55) * 0.08 + sin((x - z) * 3.4 + uTime * 1.8) * 0.055
+    + sin(x * 5.1 - z * 3.7 + uTime * 2.2) * 0.036
+    + sin(x * 0.42 + z * 0.31 - uTime * 0.55) * 0.38
+    + sin(x * 0.18 - z * 0.22 + uTime * 0.32) * 0.34
+    + sin(x * 0.07 + z * 0.05 - uTime * 0.22) * 0.42
+    + sin(x * 0.035 - z * 0.028 + uTime * 0.16) * 0.36
+    + sin(x * 0.016 + z * 0.012 - uTime * 0.11) * 0.30;
+  pos.y = height + chop * step(0.03, depth);
   float slope = length(vec2(dx, dz));
   float localH = abs(height) * 2.0;
   float breakIndex = localH / max(depth, 0.2);
@@ -95,6 +104,7 @@ uniform vec3 uShallow;
 uniform vec3 uSky;
 uniform vec3 uSunDir;
 uniform float uLake;
+uniform float uTime;
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying float vFoam;
@@ -103,12 +113,16 @@ varying float vHeight;
 
 void main() {
   vec3 N = normalize(vNormal);
+  float chop = sin(vWorld.x * 1.7 + uTime * 1.35) * sin(vWorld.z * 1.45 - uTime * 1.05);
+  float chop2 = cos(vWorld.x * 2.3 - uTime * 0.8) * sin(vWorld.z * 2.1 + uTime);
+  float chop3 = sin(vWorld.x * 3.4 + uTime * 1.8) * cos(vWorld.z * 3.1 - uTime * 1.2);
+  N = normalize(N + vec3(chop * 0.42, 0.0, chop2 * 0.36) + vec3(chop3 * 0.24, 0.0, chop3 * 0.2));
   vec3 V = normalize(cameraPosition - vWorld);
   float ndv = max(dot(N, V), 0.0);
   float fres = pow(1.0 - ndv, 3.0);
   float shallow = clamp(1.0 - vDepth / 8.0, 0.0, 1.0);
   vec3 water = mix(uDeep, uShallow, shallow * 0.85);
-  float spec = pow(max(dot(reflect(-uSunDir, N), V), 0.0), 48.0);
+  float spec = pow(max(dot(reflect(-uSunDir, N), V), 0.0), 42.0);
   float lighting = 0.38 + 0.62 * max(dot(N, normalize(uSunDir)), 0.0);
   vec3 col = mix(water, uSky, fres * 0.58) * lighting;
   float crest = clamp(vHeight * 1.45 + 0.18, 0.0, 1.0);
@@ -117,7 +131,16 @@ void main() {
   col += spec * vec3(1.0, 0.96, 0.88) * 0.85;
   col = mix(col, vec3(0.94, 0.97, 0.98), clamp(vFoam * 1.2, 0.0, 1.0));
   col += vec3(0.08, 0.1, 0.1) * vFoam;
-  float alpha = mix(0.78, 0.94, fres);
+  float dist = length(vWorld.xz - cameraPosition.xz);
+  float haze = smoothstep(28.0, 140.0, dist);
+  vec3 horizon = vec3(0.50, 0.62, 0.64);
+  col = mix(col, horizon, haze * 0.72);
+  float fogDist = length(vWorld - cameraPosition);
+  float fogFactor = 1.0 - exp(-pow(0.011 * fogDist, 1.18));
+  col = mix(col, horizon, clamp(fogFactor, 0.0, 0.86));
+  float graze = pow(1.0 - ndv, 1.35);
+  col = mix(col, horizon, graze * 0.28);
+  float alpha = mix(0.97, 1.0, fres);
   if (vDepth < 0.04) discard;
   gl_FragColor = vec4(col, alpha);
 }
@@ -140,13 +163,15 @@ varying vec3 vDir;
 void main() {
   vec3 d = normalize(vDir);
   float h = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
-  vec3 dayTop = vec3(0.25, 0.48, 0.78);
-  vec3 dayBot = vec3(0.72, 0.82, 0.9);
+  vec3 dayTop = vec3(0.40, 0.56, 0.70);
+  vec3 dayBot = vec3(0.50, 0.62, 0.64);
   vec3 nightTop = vec3(0.02, 0.03, 0.07);
   vec3 nightBot = vec3(0.08, 0.1, 0.16);
   vec3 top = mix(dayTop, nightTop, uNight);
   vec3 bot = mix(dayBot, nightBot, uNight);
   vec3 col = mix(bot, top, pow(h, 0.85));
+  float horizon = pow(1.0 - abs(d.y), 1.15);
+  col = mix(col, vec3(0.50, 0.62, 0.64), horizon * 0.98);
   float sun = pow(max(dot(d, normalize(uSunDir)), 0.0), 180.0);
   col += vec3(1.0, 0.86, 0.62) * sun * (1.0 - uNight);
   float clouds = smoothstep(0.35, 0.8, uCloud) * (0.35 + 0.25 * sin(d.x * 8.0 + d.z * 5.0));

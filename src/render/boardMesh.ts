@@ -28,27 +28,27 @@ function outlineWidth(shape: BoardShape, t: number): number {
 }
 
 function rockerAt(shape: BoardShape, t: number): number {
-  const rockerNose = shape.rockerNoseIn * 0.0254;
-  const rockerTail = shape.rockerTailIn * 0.0254;
-  return t > 0.5 ? rockerNose * ((t - 0.5) / 0.5) ** 1.6 : rockerTail * ((0.5 - t) / 0.5) ** 1.5;
+  const rockerNose = Math.max(shape.rockerNoseIn, 4.2) * 0.0254;
+  const rockerTail = Math.max(shape.rockerTailIn, 1.6) * 0.0254;
+  return t > 0.5 ? rockerNose * ((t - 0.5) / 0.5) ** 1.45 : rockerTail * ((0.5 - t) / 0.5) ** 1.4;
 }
 
 function deckY(shape: BoardShape, t: number, s: number): number {
-  const thick = shape.thicknessIn * 0.0254;
+  const thick = Math.max(shape.thicknessIn, 6.4) * 0.0254;
   const rail = Math.abs(s - 0.5) * 2;
-  const deck = thick * 0.55 * (1 - rail * rail * (0.35 + (1 - shape.railFullness) * 0.4));
+  const deck = thick * 0.78 * (1 - rail * rail * (0.22 + (1 - shape.railFullness) * 0.28));
   return rockerAt(shape, t) + deck;
 }
 
 function bottomY(shape: BoardShape, t: number, s: number): number {
-  const thick = shape.thicknessIn * 0.0254;
+  const thick = Math.max(shape.thicknessIn, 6.4) * 0.0254;
   const rail = Math.abs(s - 0.5) * 2;
   let concave = 0;
-  if (shape.bottom === "single") concave = -0.008 * (1 - rail * rail);
-  if (shape.bottom === "double") concave = -0.007 * Math.cos(rail * Math.PI);
-  if (shape.bottom === "vee") concave = 0.01 * rail;
-  if (shape.bottom === "channels") concave = -0.012 * Math.abs(Math.sin(rail * Math.PI * 2));
-  return rockerAt(shape, t) - thick * 0.42 * (1 - rail * 0.5) + concave;
+  if (shape.bottom === "single") concave = -0.01 * (1 - rail * rail);
+  if (shape.bottom === "double") concave = -0.009 * Math.cos(rail * Math.PI);
+  if (shape.bottom === "vee") concave = 0.012 * rail;
+  if (shape.bottom === "channels") concave = -0.014 * Math.abs(Math.sin(rail * Math.PI * 2));
+  return rockerAt(shape, t) - thick * 0.62 * (1 - rail * 0.38) + concave;
 }
 
 function surfaceMesh(
@@ -110,8 +110,8 @@ function railMesh(shape: BoardShape): THREE.BufferGeometry {
         const ang = u * Math.PI;
         const x = sign * halfW * Math.sin(ang) * (0.92 + 0.08 * shape.railFullness);
         const y = THREE.MathUtils.lerp(yBot, yTop, u) + Math.cos(ang) * 0.0;
-        const bulge = Math.sin(ang) * shape.thicknessIn * 0.0254 * 0.08;
-        positions.push(x + sign * bulge * 0.15, y, z);
+        const bulge = Math.sin(ang) * shape.thicknessIn * 0.0254 * 0.22;
+        positions.push(x + sign * bulge, y, z);
       }
     }
   }
@@ -164,29 +164,24 @@ export function buildBoardMesh(shape: BoardShape, efin?: EfinConfig | null): THR
   const width = shape.widthIn * 0.0254;
   const thick = shape.thicknessIn * 0.0254;
 
-  const deckMat = new THREE.MeshPhysicalMaterial({
+  const deckMat = new THREE.MeshStandardMaterial({
     map: boardDeckTexture(),
-    color: 0xfff1d2,
-    roughness: 0.38,
+    color: 0xf3e2c4,
+    roughness: 0.42,
     metalness: 0.02,
-    clearcoat: 0.55,
-    clearcoatRoughness: 0.28,
   });
-  const bottomMat = new THREE.MeshPhysicalMaterial({
-    color: 0x12343c,
+  const bottomMat = new THREE.MeshStandardMaterial({
+    color: 0x0d2c34,
+    roughness: 0.3,
+    metalness: 0.05,
+  });
+  const railMat = new THREE.MeshStandardMaterial({
+    color: 0x14656c,
     roughness: 0.32,
-    metalness: 0.04,
-    clearcoat: 0.4,
-    clearcoatRoughness: 0.3,
-  });
-  const railMat = new THREE.MeshPhysicalMaterial({
-    color: 0xcbb892,
-    roughness: 0.4,
-    clearcoat: 0.35,
   });
 
-  const deck = new THREE.Mesh(surfaceMesh(shape, (t, s) => deckY(shape, t, s), false), deckMat);
-  const bottom = new THREE.Mesh(surfaceMesh(shape, (t, s) => bottomY(shape, t, s), true), bottomMat);
+  const deck = new THREE.Mesh(surfaceMesh(shape, (t, s) => deckY(shape, t, s), true), deckMat);
+  const bottom = new THREE.Mesh(surfaceMesh(shape, (t, s) => bottomY(shape, t, s), false), bottomMat);
   const rails = new THREE.Mesh(railMesh(shape), railMat);
   for (const mesh of [deck, bottom, rails]) {
     mesh.castShadow = true;
@@ -237,6 +232,45 @@ export function buildBoardMesh(shape: BoardShape, efin?: EfinConfig | null): THR
       group.add(fin);
     }
   }
+
+  const pad = new THREE.Mesh(
+    new THREE.BoxGeometry(width * 0.34, 0.018, length * 0.22),
+    new THREE.MeshStandardMaterial({ color: 0x1c282c, roughness: 0.86 }),
+  );
+  pad.position.set(0, thick * 0.62, -length * 0.18);
+  pad.castShadow = true;
+  pad.receiveShadow = true;
+  group.add(pad);
+
+  const stringer = new THREE.Mesh(
+    new THREE.BoxGeometry(0.022, 0.008, length * 0.88),
+    new THREE.MeshStandardMaterial({ color: 0x8a4e28, roughness: 0.52 }),
+  );
+  stringer.position.set(0, thick * 0.64, 0);
+  group.add(stringer);
+
+  const railStripe = new THREE.Mesh(
+    new THREE.TorusGeometry(Math.max(width, length) * 0.42, 0.012, 8, 72),
+    new THREE.MeshStandardMaterial({ color: 0xf7f4ee, roughness: 0.34 }),
+  );
+  railStripe.rotation.x = Math.PI / 2;
+  railStripe.scale.set(width / (Math.max(width, length) * 0.84), 1, length / (Math.max(width, length) * 0.84));
+  railStripe.position.y = thick * 0.42;
+  group.add(railStripe);
+
+  const noseBand = new THREE.Mesh(
+    new THREE.BoxGeometry(width * 0.28, 0.012, length * 0.1),
+    new THREE.MeshStandardMaterial({ color: 0x1f7f86, roughness: 0.38 }),
+  );
+  noseBand.position.set(0, thick * 0.56, length * 0.38);
+  group.add(noseBand);
+
+  const tailBand = new THREE.Mesh(
+    new THREE.BoxGeometry(width * 0.34, 0.012, length * 0.06),
+    new THREE.MeshStandardMaterial({ color: 0x1f6f74, roughness: 0.4 }),
+  );
+  tailBand.position.set(0, thick * 0.56, -length * 0.42);
+  group.add(tailBand);
 
   group.userData.length = length;
   group.userData.triangles = countTriangles(group);

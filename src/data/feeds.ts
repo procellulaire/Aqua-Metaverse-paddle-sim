@@ -84,7 +84,7 @@ function arr(src: unknown): Array<number | null> {
 }
 
 async function fetchJson(url: string): Promise<any> {
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
   if (!res.ok) throw new Error(`${res.status} ${url}`);
   return res.json();
 }
@@ -229,7 +229,9 @@ function pagesBuild(): boolean {
 export async function fetchConditions(spot: Spot): Promise<ConditionsBundle> {
   if (!pagesBuild()) {
     try {
-      const res = await fetch(`/api/conditions?spot=${encodeURIComponent(spot.id)}`);
+      const res = await fetch(`/api/conditions?spot=${encodeURIComponent(spot.id)}`, {
+        signal: AbortSignal.timeout(6000),
+      });
       if (res.ok) return (await res.json()) as ConditionsBundle;
     } catch {
       /* local proxy is optional */

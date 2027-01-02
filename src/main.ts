@@ -1070,7 +1070,7 @@ function tick(now: number): void {
     const surf = sampleSurface(waves, terrain, rider.x, rider.z, simTime);
     const pitch = Math.atan(surf.dz) * 0.65;
     const roll = Math.atan(surf.dx) * 0.65;
-    const sit = board.volumeL >= 120 ? 0.34 : 0.16;
+    const sit = board.volumeL >= 120 ? 0.28 : 0.14;
     scene.placeBoard(rider.x, surf.height + sit, rider.z, rider.heading, pitch, roll, true);
     scene.setRideLook(rider.mode, rider.wipeTimer);
     scene.updateCreature(dt, {
@@ -1079,7 +1079,7 @@ function tick(now: number): void {
       strokeActive: strokeSample.active && rider.mode === "paddle",
       side: strokeSample.side,
     });
-    const brk = scene.updateFx(dt, waves, terrain, rider.x, rider.z, simTime, activeFromDeg(sample), rider.heading);
+    const brk = scene.updateFx(dt, waves, terrain, rider.x, rider.z, simTime, activeFromDeg(sample), rider.heading, rider.mode);
     audio?.setWaveBreak(brk.breaking, Math.max(brk.foam, brk.height));
     touch?.setContext({ foam: surf.foam, riding: rider.mode === "ride" });
     document.querySelector(".hud")?.classList.toggle("wipeout", rider.mode === "wipeout");
@@ -1171,6 +1171,7 @@ try {
   audio = new GameAudio();
   audio.attach(scene.camera, scene.breakWave.group);
   void scene.loadCreature(assetUrl("models/creature.glb"));
+  void scene.loadBoard(assetUrl("models/board.glb"));
   canvas.addEventListener("pointerdown", (e) => {
     pointerDown = { x: e.clientX, y: e.clientY, id: e.pointerId };
     void unlockAudio();

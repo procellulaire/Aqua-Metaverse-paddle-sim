@@ -532,7 +532,8 @@ body:has(.control-flash.show) .ride-status { display: none; }
   .ride-status {
     left: calc(8px + var(--safe-left));
     right: auto;
-    bottom: calc(292px + var(--safe-bottom));
+    top: calc(168px + var(--safe-top));
+    bottom: auto;
     transform: none;
     width: min(220px, calc(100% - 188px));
     max-width: none;
@@ -571,10 +572,17 @@ body:has(.control-flash.show) .ride-status { display: none; }
     bottom: calc(196px + var(--safe-bottom));
   }
   .control-flash {
-    top: auto;
-    bottom: calc(292px + var(--safe-bottom));
-    width: min(300px, calc(100% - 24px));
+    left: calc(12px + var(--safe-left));
+    right: auto;
+    top: calc(168px + var(--safe-top));
+    bottom: auto;
+    transform: none;
+    width: min(210px, calc(100% - 120px));
+    padding: 8px 10px;
+    text-align: left;
   }
+  .control-flash h2 { font-size: 18px; }
+  .control-flash p { font-size: 13px; }
   .topbar { padding: 8px 10px; }
   .session-readout { width: auto; order: 0; margin-left: auto; }
   .profile { margin-left: 0; }
