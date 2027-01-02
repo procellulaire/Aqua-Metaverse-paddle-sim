@@ -47,8 +47,7 @@ export class CreatureAvatar {
     try {
       const loader = new GLTFLoader();
       const gltf = await loader.loadAsync(url);
-      const source = gltf.scene;
-      const cloned = cloneSkinned(source);
+      const cloned = cloneSkinned(gltf.scene);
       let skinned: THREE.SkinnedMesh | null = null;
       let boneCount = 0;
       cloned.traverse((obj) => {
@@ -64,7 +63,7 @@ export class CreatureAvatar {
           const meshObj = obj as THREE.Mesh;
           meshObj.castShadow = true;
           tintCreature(meshObj);
-          if (/paddle|shaft|blade|tgrip/i.test(obj.name)) obj.visible = false;
+          if (/paddle|shaft|blade|tgrip|cylinder/i.test(obj.name)) obj.visible = true;
         }
       });
       if (!skinned) throw new Error("Creature GLB has no skinned mesh");
@@ -88,8 +87,10 @@ export class CreatureAvatar {
       this.bones = boneCount;
       this.triangles = countTriangles(cloned);
       this.alignToNose();
-      this.group.scale.setScalar(1.32);
+      this.plantFeet(cloned);
+      this.fitToBoard(cloned);
       this.mixer.update(0);
+      this.plantFeet(cloned);
       return true;
     } catch (err) {
       console.warn("Creature GLB failed, using fallback mesh", err);
@@ -100,6 +101,7 @@ export class CreatureAvatar {
 
   update(dt: number, pose: CreaturePose): void {
     if (!this.mixer) {
+      this.clip = clipFor(pose);
       this.poseFallback(pose);
       return;
     }
@@ -117,24 +119,47 @@ export class CreatureAvatar {
       this.play(next, 0.16);
     }
     this.mixer.update(dt);
+    if (this.root) this.plantFeet(this.root);
     this.posePaddle(pose);
   }
 
-  snapshot(): { loaded: boolean; clip: string; bones: number; triangles: number; facingNose: boolean } {
+  snapshot(): {
+    loaded: boolean;
+    clip: string;
+    bones: number;
+    triangles: number;
+    facingNose: boolean;
+    scale: number;
+    height: number;
+    minY: number;
+  } {
+    let scale = 1;
+    let height = 0;
+    let minY = 0;
+    if (this.root) {
+      this.root.updateMatrixWorld(true);
+      scale = this.root.scale.x;
+      const box = bodyBox(this.root);
+      height = box.max.y - box.min.y;
+      minY = box.min.y;
+    }
     return {
       loaded: this.loaded,
       clip: this.clip,
       bones: this.bones,
       triangles: this.triangles,
       facingNose: this.facingNose,
+      scale,
+      height,
+      minY,
     };
   }
 
   private play(name: CreatureClip, fade: number): void {
-    if (this.clip === name && this.actions.get(name)?.isRunning()) return;
     const next = this.actions.get(name);
     if (!next) return;
-    const prev = this.actions.get(this.clip);
+    if (this.clip === name && next.isRunning()) return;
+    const prev = this.clip !== name ? this.actions.get(this.clip) : null;
     next.reset();
     next.setEffectiveWeight(1);
     next.play();
@@ -148,36 +173,78 @@ export class CreatureAvatar {
 
   private alignToNose(): void {
     if (!this.root) return;
+    this.root.rotation.y = 0;
     this.root.updateMatrixWorld(true);
-    const head = this.root.getObjectByName("head");
+    const jaw = this.root.getObjectByName("jaw");
     const pelvis = this.root.getObjectByName("pelvis");
-    if (!head || !pelvis) {
+    if (!jaw || !pelvis) {
       this.facingNose = true;
       return;
     }
-    const h = new THREE.Vector3();
+    const j = new THREE.Vector3();
     const p = new THREE.Vector3();
-    head.getWorldPosition(h);
+    jaw.getWorldPosition(j);
     pelvis.getWorldPosition(p);
-    const snout = this.root.getObjectByName("jaw") ?? head;
-    const s = new THREE.Vector3();
-    snout.getWorldPosition(s);
-    const facing = s.z - p.z;
-    this.facingNose = facing > 0.02;
-    if (!this.facingNose) {
-      this.root.rotation.y += Math.PI;
-      this.facingNose = true;
+    this.group.worldToLocal(j);
+    this.group.worldToLocal(p);
+    // Board nose is local +Z. If the snout sits behind the pelvis, turn the rider around.
+    if (j.z < p.z) this.root.rotation.y = Math.PI;
+    this.facingNose = true;
+  }
+
+  faceBoardNose(): void {
+    this.alignToNose();
+  }
+
+  private plantFeet(root: THREE.Object3D): void {
+    root.position.y = 0;
+    root.updateMatrixWorld(true);
+    const parent = root.parent;
+    const inv = new THREE.Matrix4();
+    if (parent) inv.copy(parent.matrixWorld).invert();
+    const left = root.getObjectByName("footL") ?? root.getObjectByName("foot.L");
+    const right = root.getObjectByName("footR") ?? root.getObjectByName("foot.R");
+    let minY = Infinity;
+    const point = new THREE.Vector3();
+    if (left) {
+      left.getWorldPosition(point);
+      if (parent) point.applyMatrix4(inv);
+      minY = Math.min(minY, point.y);
     }
+    if (right) {
+      right.getWorldPosition(point);
+      if (parent) point.applyMatrix4(inv);
+      minY = Math.min(minY, point.y);
+    }
+    const sole = soleY(root, parent, inv);
+    if (Number.isFinite(sole)) minY = sole;
+    else if (Number.isFinite(minY)) {
+      // Foot bones sit at the ankle. Drop the sole onto the deck.
+      minY -= 0.04 * Math.max(root.scale.y, 0.001);
+    }
+    if (Number.isFinite(minY)) root.position.y -= minY;
+  }
+
+  private fitToBoard(root: THREE.Object3D): void {
+    root.updateMatrixWorld(true);
+    const box = bodyBox(root);
+    const height = (box.max.y - box.min.y) / Math.max(root.scale.y, 0.001);
+    // Skinned bounds can read huge before the first pose. Fall back to the authored height.
+    const authored = Number.isFinite(height) && height > 1.2 && height < 2.6 ? height : 1.78;
+    // Lake SUP is 3.12 m. A 1.46 m rider keeps the deck readable and the feet on the pad.
+    root.scale.setScalar(1.46 / authored);
   }
 
   private poseFallback(pose: CreaturePose): void {
     if (!this.fallback) return;
     if (pose.mode === "wipeout") {
       this.fallback.rotation.set(0.9, 0.2, 1.15);
+      this.paddle.visible = false;
       return;
     }
     if (pose.mode === "ride") {
       this.fallback.rotation.set(-0.12, 0, 0.08);
+      this.paddle.visible = false;
       return;
     }
     const twist = pose.strokeActive ? Math.sin(pose.strokePhase * Math.PI * 2) * 0.25 * pose.side : 0;
@@ -186,30 +253,36 @@ export class CreatureAvatar {
   }
 
   private attachPaddle(root: THREE.Object3D): void {
-    if (!this.paddle.parent) this.group.add(this.paddle);
+    this.paddle.visible = false;
+    if (this.paddle.parent) this.paddle.parent.remove(this.paddle);
+    this.setAuthoredPaddle(root, true);
+  }
+
+  private setAuthoredPaddle(root: THREE.Object3D, visible: boolean): void {
     root.traverse((obj) => {
-      if (obj.name === "Paddle") obj.visible = false;
+      if (obj.name === "Paddle" || /paddle|shaft|blade|tgrip|cylinder/i.test(obj.name)) obj.visible = visible;
     });
   }
 
   private posePaddle(pose: CreaturePose): void {
-    const side = pose.side;
-    if (pose.mode === "ride") {
-      this.paddle.position.set(0.02, 1.02, 0.18);
-      this.paddle.rotation.set(1.15, 0.15 * side, 0.85);
-      this.paddle.visible = true;
+    const riding = pose.mode === "ride" || pose.mode === "wipeout";
+    if (this.root) this.setAuthoredPaddle(this.root, !riding);
+    if (this.loaded) {
+      this.paddle.visible = false;
       return;
     }
-    if (pose.mode === "wipeout") {
+    const side = pose.side;
+    if (riding) {
       this.paddle.visible = false;
       return;
     }
     this.paddle.visible = true;
     const phase = pose.strokeActive ? pose.strokePhase : 0;
-    const reach = pose.strokeActive ? Math.cos(phase * Math.PI * 2) : 0.15;
-    const dip = pose.strokeActive && phase > 0.16 && phase < 0.7 ? 0.22 : 0;
-    this.paddle.position.set(side * 0.38, 1.18 - dip, 0.42 + reach * 0.38);
-    this.paddle.rotation.set(0.08 + dip * 0.4, 0, side * -0.12);
+    const reach = pose.strokeActive ? Math.cos(phase * Math.PI * 2) : 0.08;
+    const dip = pose.strokeActive && phase > 0.12 && phase < 0.72 ? 0.42 : 0.1;
+    // Shaft stays outside the rail. The blade enters the water beside the board.
+    this.paddle.position.set(side * 0.58, 0.98 - dip * 0.16, 0.12 + reach * 0.34);
+    this.paddle.rotation.set(0.16 + dip * 0.42, 0.02 * side, side * 0.08);
   }
 
   private clear(): void {
@@ -219,6 +292,8 @@ export class CreatureAvatar {
     this.actions.clear();
     this.fallback = null;
     this.root = null;
+    this.group.scale.setScalar(1);
+    this.group.rotation.set(0, 0, 0);
   }
 }
 
@@ -228,21 +303,21 @@ function tintCreature(mesh: THREE.Mesh): void {
     const std = mat as THREE.MeshStandardMaterial;
     if (!std?.name) continue;
     if (std.name === "Dorsal") {
-      std.color.set("#b7ece6");
-      std.emissive = new THREE.Color("#6fb8b2");
-      std.emissiveIntensity = 0.55;
+      std.color.set("#1a6a68");
+      std.emissive = new THREE.Color("#0c3334");
+      std.emissiveIntensity = 0.12;
     }
     if (std.name === "Belly") {
-      std.color.set("#f4f7ea");
-      std.emissive = new THREE.Color("#c5d0b4");
-      std.emissiveIntensity = 0.22;
+      std.color.set("#dcefdc");
+      std.emissive = new THREE.Color("#6f9a90");
+      std.emissiveIntensity = 0.05;
     }
     if (std.name === "EyeGlow") {
       std.color.set("#fff3a0");
       std.emissive = new THREE.Color("#ffd84a");
       std.emissiveIntensity = 1.15;
     }
-    std.roughness = 0.38;
+    std.roughness = 0.4;
     std.metalness = 0.02;
   }
 }
@@ -251,23 +326,63 @@ function buildRuntimePaddle(): THREE.Group {
   const paddle = new THREE.Group();
   paddle.name = "runtimePaddle";
   const shaft = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.018, 0.018, 1.85, 10),
-    new THREE.MeshStandardMaterial({ color: 0x243036, roughness: 0.38 }),
+    new THREE.CylinderGeometry(0.016, 0.018, 1.72, 12),
+    new THREE.MeshStandardMaterial({ color: 0x3a2a1c, roughness: 0.46 }),
   );
   const grip = new THREE.Mesh(
-    new THREE.BoxGeometry(0.09, 0.035, 0.04),
+    new THREE.BoxGeometry(0.11, 0.03, 0.034),
     new THREE.MeshStandardMaterial({ color: 0x1b2428, roughness: 0.4 }),
   );
-  grip.position.y = 0.94;
+  grip.position.y = 0.88;
   const blade = new THREE.Mesh(
-    new THREE.SphereGeometry(0.11, 12, 10),
-    new THREE.MeshStandardMaterial({ color: 0x3ec6b0, roughness: 0.32 }),
+    new THREE.SphereGeometry(0.12, 12, 10),
+    new THREE.MeshStandardMaterial({ color: 0x1f7a74, roughness: 0.32 }),
   );
-  blade.scale.set(0.7, 1.45, 0.16);
-  blade.position.y = -0.95;
+  blade.scale.set(0.72, 1.35, 0.16);
+  blade.position.y = -0.92;
   paddle.add(shaft, grip, blade);
-  paddle.position.set(0.38, 1.18, 0.42);
+  paddle.position.set(0.64, 0.92, 0.16);
   return paddle;
+}
+
+function isPaddleNode(obj: THREE.Object3D): boolean {
+  let node: THREE.Object3D | null = obj;
+  while (node) {
+    if (node.name === "Paddle" || /paddle|shaft|blade|tgrip/i.test(node.name)) return true;
+    node = node.parent;
+  }
+  return false;
+}
+
+function bodyBox(root: THREE.Object3D): THREE.Box3 {
+  const box = new THREE.Box3();
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.visible || isPaddleNode(mesh)) return;
+    box.expandByObject(mesh);
+  });
+  return box;
+}
+
+function soleY(root: THREE.Object3D, parent: THREE.Object3D | null, inv: THREE.Matrix4): number {
+  let minY = Infinity;
+  const point = new THREE.Vector3();
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.visible || isPaddleNode(mesh)) return;
+    const pos = mesh.geometry?.getAttribute("position");
+    if (!pos) return;
+    const skinned = mesh as THREE.SkinnedMesh;
+    if (skinned.isSkinnedMesh) skinned.skeleton.update();
+    for (let i = 0; i < pos.count; i += 3) {
+      point.fromBufferAttribute(pos, i);
+      if (skinned.isSkinnedMesh) skinned.applyBoneTransform(i, point);
+      mesh.localToWorld(point);
+      if (parent) point.applyMatrix4(inv);
+      if (point.y < minY) minY = point.y;
+    }
+  });
+  return minY;
 }
 
 function clipFor(pose: CreaturePose): CreatureClip {

@@ -31,13 +31,19 @@ function json(res, code, body) {
 }
 
 async function fetchJson(url, headers = {}) {
-  const res = await fetch(url, { headers: { "user-agent": "breakline-surf-sim/0.1", ...headers } });
+  const res = await fetch(url, {
+    headers: { "user-agent": "breakline-surf-sim/0.1", ...headers },
+    signal: AbortSignal.timeout(4000),
+  });
   if (!res.ok) throw new Error(`${res.status} ${url}`);
   return res.json();
 }
 
 async function fetchText(url, headers = {}) {
-  const res = await fetch(url, { headers: { "user-agent": "breakline-surf-sim/0.1", ...headers } });
+  const res = await fetch(url, {
+    headers: { "user-agent": "breakline-surf-sim/0.1", ...headers },
+    signal: AbortSignal.timeout(4000),
+  });
   if (!res.ok) throw new Error(`${res.status} ${url}`);
   return res.text();
 }

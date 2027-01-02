@@ -1,6 +1,6 @@
 export type TouchAction = "paddle" | "left" | "right" | "takeoff" | "stall" | "pump" | "duck" | "cutback";
 
-export const TAKEOFF_BUFFER_MS = 240;
+export const TAKEOFF_BUFFER_MS = 900;
 
 export function wantsTouchUi(
   width = typeof window === "undefined" ? 1280 : window.innerWidth,
@@ -38,8 +38,10 @@ export class TouchControls {
   setContext(opts: { foam: number; riding: boolean }): void {
     const duck = this.root.querySelector("#duckBtn") as HTMLElement | null;
     const cut = this.root.querySelector("#cutBtn") as HTMLElement | null;
+    const popup = this.root.querySelector("[data-hold='takeoff']") as HTMLElement | null;
     if (duck) duck.hidden = opts.foam <= 0.32;
     if (cut) cut.hidden = !opts.riding;
+    if (popup) popup.hidden = opts.riding;
   }
 
   private bind(): void {

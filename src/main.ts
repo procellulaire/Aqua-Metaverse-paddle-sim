@@ -56,7 +56,17 @@ app.innerHTML = `
     <div class="panel topbar">
       <div class="brand">
         <h1>Breakline</h1>
-        <p>Lake Ontario wind swell and ocean breaks, driven by past, live, and forecast feeds.</p>
+        <p id="spotLabel">Sandbanks · Lake Ontario</p>
+      </div>
+      <div class="session-readout" aria-live="polite">
+        <b id="speedReadout">0.0 m/s</b>
+        <span id="moveCallout">idle</span>
+      </div>
+      <div class="modes">
+        <button class="mode active" data-cam="follow">Follow</button>
+        <button class="mode" data-cam="overhead">Overhead</button>
+        <button class="mode" data-cam="fp">Cockpit</button>
+        <button class="mode" data-cam="orbit">Free</button>
       </div>
       <div class="profile" id="profile">
         <div class="avatar" id="avatar" aria-label="Rider photo"></div>
@@ -65,15 +75,9 @@ app.innerHTML = `
           <button class="tiny" id="signIn" type="button">Sign in</button>
         </div>
       </div>
-      <div class="modes">
-        <button class="mode active" data-cam="follow">Follow</button>
-        <button class="mode" data-cam="overhead">Overhead</button>
-        <button class="mode" data-cam="fp">Cockpit</button>
-        <button class="mode" data-cam="orbit">Free</button>
-      </div>
     </div>
     <div class="panel left">
-      <h2>Play options</h2>
+      <h2>Session</h2>
       <p class="muted" id="honesty"></p>
       <label class="slider">Ride assist
         <select id="assistToggle">
@@ -107,13 +111,13 @@ app.innerHTML = `
     <div class="play-dock" id="playDock">
       <div class="dock-actions">
         <button class="hud-chip" id="controlsBtn" type="button">Controls</button>
-        <button class="hud-chip" id="optionsBtn" type="button">Play options</button>
+        <button class="hud-chip" id="optionsBtn" type="button">Session</button>
         <button class="hud-chip" id="dashBtn" type="button" hidden>Map</button>
         <button class="hud-chip" id="viewBtn" type="button" hidden>View</button>
         <button class="hud-chip" id="lineupBtn" type="button" hidden>Lineup</button>
+        <button class="hud-chip" id="swellBtn" type="button">Ride swell</button>
         <button class="hud-chip" id="muteBtn" type="button" aria-pressed="false">Mute</button>
       </div>
-      <div class="move-callout" id="moveCallout">idle</div>
       <div class="dash-chip" id="dashChip">Map and radar</div>
       <div class="panel dashboard" id="dashboard">
         <div class="dash-card">
@@ -125,15 +129,15 @@ app.innerHTML = `
           <canvas id="waveRadar" width="160" height="120"></canvas>
         </div>
       </div>
-      <div class="ride-status" id="rideStatus">Paddle out</div>
     </div>
+    <div class="ride-status" id="rideStatus">Paddle out</div>
     <div class="wind-flag" id="windHud" aria-hidden="true">
       <canvas id="windFlag" width="148" height="112"></canvas>
     </div>
     <div class="touch-pad" id="touchPad" hidden>
       <div class="touch-cluster touch-left">
-        <button type="button" data-hold="paddle" class="paddle-btn">Paddle</button>
         <button type="button" data-hold="left">Left</button>
+        <button type="button" data-hold="paddle" class="paddle-btn">Paddle</button>
         <button type="button" data-hold="right">Right</button>
       </div>
       <div class="touch-cluster touch-right">
@@ -243,6 +247,7 @@ function renderSpots(): void {
       `<button class="spot ${s.track} ${s.id === spot.id ? "active" : ""}" data-spot="${s.id}"><b>${s.name}</b><small>${s.region}</small></button>`,
   ).join("");
   $("spotNotes").textContent = spot.notes;
+  $("spotLabel").textContent = `${spot.name} · ${spot.track === "lake" ? "Lake Ontario" : "Ocean"}`;
 }
 
 function renderDrives(): void {
@@ -813,6 +818,16 @@ function bindUi(): void {
       resetLineup();
       return;
     }
+    if (t.closest("#swellBtn")) {
+      drive = spot.track === "lake" ? "lakeClassic" : "oceanXL";
+      historical = null;
+      renderDrives();
+      applyDrive(currentSample());
+      renderConditions();
+      coach?.dismiss();
+      (t.closest("#swellBtn") as HTMLElement | null)?.blur();
+      return;
+    }
     if (t.closest("#muteBtn")) {
       void unlockAudio();
       const muted = audio?.toggleMute() ?? false;
@@ -886,10 +901,13 @@ function bindUi(): void {
     renderConditions();
   });
   window.addEventListener("keydown", (e) => {
-    if (e.key === " " || e.key.startsWith("Arrow") || e.key === "Tab") e.preventDefault();
+    if (e.key === " " || e.key === "Enter" || e.key.startsWith("Arrow") || e.key === "Tab") e.preventDefault();
     const key = e.key.toLowerCase();
     keys.add(key);
-    if ((e.key === " " || key === " ") && !e.repeat) requestStroke("space");
+    if ((e.key === " " || key === " ") && !e.repeat) {
+      requestStroke("space");
+      takeoffUntil = performance.now() + TAKEOFF_BUFFER_MS;
+    }
     if (e.key === "Enter" && !e.repeat) takeoffUntil = performance.now() + TAKEOFF_BUFFER_MS;
     if (["w", "a", "s", "d", " ", "shift", "control", "q", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key) || e.key === " ") {
       coach?.dismiss();
@@ -926,6 +944,7 @@ function requestStroke(source: "space" | "click" | "touch" | "hold"): void {
   const now = performance.now();
   if (source !== "hold" && now - lastStrokeRequest < 90) return;
   lastStrokeRequest = now;
+  coach?.dismiss();
   void unlockAudio();
   if (keys.has("a") || keys.has("arrowleft") || touch?.held.has("left")) stroke.setSide(-1);
   else if (keys.has("d") || keys.has("arrowright") || touch?.held.has("right")) stroke.setSide(1);
@@ -988,8 +1007,10 @@ function syncTouchUi(): void {
   const viewBtn = document.querySelector("#viewBtn") as HTMLElement | null;
   const lineupBtn = document.querySelector("#lineupBtn") as HTMLElement | null;
   if (dashBtn) dashBtn.hidden = window.innerWidth > 980;
-  if (viewBtn) viewBtn.hidden = true;
+  if (viewBtn) viewBtn.hidden = window.innerWidth > 980;
   if (lineupBtn) lineupBtn.hidden = true;
+  const swellBtn = document.querySelector("#swellBtn") as HTMLElement | null;
+  if (swellBtn && window.innerWidth <= 980) swellBtn.classList.add("swell-phone");
 }
 
 function inputState(): InputState {
@@ -1049,7 +1070,7 @@ function tick(now: number): void {
     const surf = sampleSurface(waves, terrain, rider.x, rider.z, simTime);
     const pitch = Math.atan(surf.dz) * 0.65;
     const roll = Math.atan(surf.dx) * 0.65;
-    const sit = board.volumeL >= 120 ? 0.24 : 0.1;
+    const sit = board.volumeL >= 120 ? 0.28 : 0.14;
     scene.placeBoard(rider.x, surf.height + sit, rider.z, rider.heading, pitch, roll, true);
     scene.setRideLook(rider.mode, rider.wipeTimer);
     scene.updateCreature(dt, {
@@ -1058,7 +1079,7 @@ function tick(now: number): void {
       strokeActive: strokeSample.active && rider.mode === "paddle",
       side: strokeSample.side,
     });
-    const brk = scene.updateFx(dt, waves, terrain, rider.x, rider.z, simTime, activeFromDeg(sample), rider.heading);
+    const brk = scene.updateFx(dt, waves, terrain, rider.x, rider.z, simTime, activeFromDeg(sample), rider.heading, rider.mode);
     audio?.setWaveBreak(brk.breaking, Math.max(brk.foam, brk.height));
     touch?.setContext({ foam: surf.foam, riding: rider.mode === "ride" });
     document.querySelector(".hud")?.classList.toggle("wipeout", rider.mode === "wipeout");
@@ -1098,10 +1119,13 @@ function tick(now: number): void {
       lastHud = now;
       renderConditions();
       renderEfinHud();
+      $("speedReadout").textContent = `${rider.speed.toFixed(1)} m/s`;
       $("rideStatus").textContent = coachHints
-        ? `${rider.move} · ${rider.speed.toFixed(1)} m/s · ${coachHint(rider, surf, rideAssist, touchUi)}`
+        ? coachHint(rider, surf, rideAssist, touchUi)
         : `${rider.mode} · ${rider.speed.toFixed(1)} m/s`;
       $("moveCallout").textContent = rider.mode === "wipeout" ? "wipeout" : rider.move;
+      const swellBtn = document.querySelector("#swellBtn") as HTMLElement | null;
+      if (swellBtn) swellBtn.hidden = drive === "lakeClassic" || drive === "oceanXL";
       const next = dashboard?.snapshot().nextEtaS;
       const windKmh = sample?.windKmh;
       $("dashChip").textContent =
@@ -1147,6 +1171,7 @@ try {
   audio = new GameAudio();
   audio.attach(scene.camera, scene.breakWave.group);
   void scene.loadCreature(assetUrl("models/creature.glb"));
+  void scene.loadBoard(assetUrl("models/board.glb"));
   canvas.addEventListener("pointerdown", (e) => {
     pointerDown = { x: e.clientX, y: e.clientY, id: e.pointerId };
     void unlockAudio();
